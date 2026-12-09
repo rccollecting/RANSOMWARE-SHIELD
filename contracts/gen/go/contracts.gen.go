@@ -393,6 +393,11 @@ type EnrollmentToken struct {
 	Token     string    `json:"token"`
 }
 
+// EnrollmentTokensRequest defines model for EnrollmentTokensRequest.
+type EnrollmentTokensRequest struct {
+	Count *int `json:"count,omitempty"`
+}
+
 // EnvelopePayload defines model for EnvelopePayload.
 type EnvelopePayload struct {
 	Body      *map[string]any     `json:"body,omitempty"`
@@ -617,6 +622,12 @@ type EnrollTotpParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// CreateEnrollmentTokenParams defines parameters for CreateEnrollmentToken.
+type CreateEnrollmentTokenParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // SetHostProtectedJSONBody defines body for SetHostProtected for application/json ContentType.
 type SetHostProtectedJSONBody struct {
 	Protected bool `json:"protected"`
@@ -662,6 +673,9 @@ type LoginJSONRequestBody = LoginRequest
 
 // ConfirmTotpJSONRequestBody defines body for ConfirmTotp for application/json ContentType.
 type ConfirmTotpJSONRequestBody = TotpConfirmRequest
+
+// CreateEnrollmentTokenJSONRequestBody defines body for CreateEnrollmentToken for application/json ContentType.
+type CreateEnrollmentTokenJSONRequestBody = EnrollmentTokensRequest
 
 // SetHostProtectedJSONRequestBody defines body for SetHostProtected for application/json ContentType.
 type SetHostProtectedJSONRequestBody SetHostProtectedJSONBody

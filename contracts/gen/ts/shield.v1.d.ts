@@ -289,7 +289,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a single-use enrollment token */
+        /** Create single-use enrollment tokens (one, or a batch of N as CSV) */
         post: operations["createEnrollmentToken"];
         delete?: never;
         options?: never;
@@ -589,6 +589,10 @@ export interface components {
             value: string;
             reason?: string;
         };
+        EnrollmentTokensRequest: {
+            /** @default 1 */
+            count: number;
+        };
         EnrollmentToken: {
             token: string;
             /** Format: date-time */
@@ -648,12 +652,12 @@ export interface operations {
                     "application/json": components["schemas"]["EnrollResponse"];
                 };
             };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            500: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
+            400: components["responses"]["PlainError"];
+            401: components["responses"]["PlainError"];
+            429: components["responses"]["PlainError"];
+            500: components["responses"]["PlainError"];
+            502: components["responses"]["PlainError"];
+            503: components["responses"]["PlainError"];
         };
     };
     login: {
@@ -1087,23 +1091,33 @@ export interface operations {
     createEnrollmentToken: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EnrollmentTokensRequest"];
+            };
+        };
         responses: {
-            /** @description Token (shown once) */
+            /** @description Token(s), shown once. One token (count omitted or 1) answers JSON; a batch (count above 1) answers CSV with the header token,expires_at. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["EnrollmentToken"];
+                    "text/csv": string;
                 };
             };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
+            400: components["responses"]["PlainError"];
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            500: components["responses"]["PlainError"];
         };
     };
 }

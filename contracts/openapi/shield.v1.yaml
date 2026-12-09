@@ -28,12 +28,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollResponse' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '429': { $ref: '#/components/responses/Error' }
-        '500': { $ref: '#/components/responses/Error' }
-        '502': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '429': { $ref: '#/components/responses/PlainError' }
+        '500': { $ref: '#/components/responses/PlainError' }
+        '502': { $ref: '#/components/responses/PlainError' }
+        '503': { $ref: '#/components/responses/PlainError' }
   /auth/login:
     post:
       tags: [console]
@@ -326,15 +326,29 @@ paths:
     post:
       tags: [console]
       operationId: createEnrollmentToken
-      summary: Create a single-use enrollment token
+      summary: Create single-use enrollment tokens (one, or a batch of N as CSV)
+      security:
+        - session: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollmentTokensRequest' }
       responses:
         '201':
-          description: Token (shown once)
+          description: >
+            Token(s), shown once. One token (count omitted or 1) answers JSON; a batch
+            (count above 1) answers CSV with the header token,expires_at.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentToken' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '500': { $ref: '#/components/responses/PlainError' }
 components:
   securitySchemes:
     session:
@@ -699,6 +713,10 @@ components:
         kind: { type: string, enum: [path, process, hash] }
         value: { type: string }
         reason: { type: string }
+    EnrollmentTokensRequest:
+      type: object
+      properties:
+        count: { type: integer, minimum: 1, maximum: 100, default: 1 }
     EnrollmentToken:
       type: object
       required: [token, expires_at]
