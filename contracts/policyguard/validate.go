@@ -49,7 +49,7 @@ func validLocation(loc string) bool {
 	if !strings.ContainsAny(loc, "{}") {
 		return true
 	}
-	for _, tok := range CanaryTokens {
+	for _, tok := range CanaryTokens() {
 		rest, ok := strings.CutPrefix(loc, tok)
 		if !ok {
 			continue

@@ -210,6 +210,26 @@ func FuzzValidate(f *testing.F) {
 	})
 }
 
+// The token list lives in the binary: a caller cannot widen it by mutating
+// what it got back.
+func TestCanaryTokensReturnsACopy(t *testing.T) {
+	t.Parallel()
+	got := policyguard.CanaryTokens()
+	if len(got) != 6 {
+		t.Fatalf("want 6 tokens, got %v", got)
+	}
+	got[0] = "{EVERYTHING}"
+	got = append(got, "{NOPE}")
+	if again := policyguard.CanaryTokens(); len(again) != 6 || again[0] != "{USER_DOCUMENTS}" {
+		t.Fatalf("mutating the result changed the embedded list: %v", again)
+	}
+	p := valid()
+	p.Canaries.Locations = []string{"{EVERYTHING}"}
+	if len(policyguard.Validate(p)) == 0 {
+		t.Fatal("a token injected through the returned slice must stay rejected")
+	}
+}
+
 func TestCanaryTokens(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

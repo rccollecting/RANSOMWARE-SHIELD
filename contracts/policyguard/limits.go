@@ -26,11 +26,15 @@ const (
 // touch is a direct Critical trigger and is not configurable by policy.
 const CanarySignal = "canary_modified"
 
-// CanaryTokens are the location tokens a policy may use for canary placement.
+// CanaryTokens returns a copy of the location tokens a policy may use; see
+// canaryTokens. The embedded list cannot be changed through the copy.
+func CanaryTokens() []string { return append([]string(nil), canaryTokens...) }
+
+// canaryTokens are the location tokens a policy may use for canary placement.
 // The canary sensor resolves them to real paths on the host; any other token
 // is rejected. A location is either a literal path or a token optionally
 // followed by a subfolder, e.g. {USER_DOCUMENTS}\Work.
-var CanaryTokens = []string{
+var canaryTokens = []string{
 	"{USER_DOCUMENTS}",    // Documents of every local user profile
 	"{USER_DESKTOP}",      // Desktop of every local user profile
 	"{USER_PICTURES}",     // Pictures of every local user profile
