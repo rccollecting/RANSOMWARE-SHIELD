@@ -162,32 +162,14 @@ services:
     # Outbound-capable network: push, feed and email (E2) leave from here only.
     networks: [backend, egress]
 
-  web:
-    <<: *hardened
-    image: shield/web:local
-    build:
-      context: ..
-      dockerfile: deploy/docker/web.Dockerfile
-    user: "65532:65532"
-    environment:
-      NODE_ENV: production
-      HOSTNAME: 0.0.0.0
-      PORT: "3000"
-    tmpfs: ["/tmp:size=16m", "/app/web/.next/cache:size=64m,uid=65532,gid=65532"]
-    networks: [proxy]
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-    mem_limit: 384m
-    cpus: 1.0
-    pids_limit: 128
-
+  # Edge proxy plus the static console (no Node.js service). The image build runs
+  # next build and bakes web/out into /srv/console (deploy/docker/caddy.Dockerfile).
   caddy:
     <<: *hardened
-    image: caddy:2@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
+    image: shield/caddy:local
+    build:
+      context: ..
+      dockerfile: deploy/docker/caddy.Dockerfile
     user: "65532:65532"
     # Unprivileged listen ports (8080/8443) mapped to 80/443: no capability needed.
     ports:
@@ -200,6 +182,7 @@ services:
       SHIELD_CADDY_LOCAL_CERTS: ${SHIELD_CADDY_LOCAL_CERTS:-}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/console.caddy:/etc/caddy/console.caddy:ro
       - caddy_data:/data
       - caddy_config:/config
     # The trust pool for agent mTLS is the issuing CA written by `pki init`.
@@ -216,7 +199,6 @@ services:
     depends_on:
       volume-init: { condition: service_completed_successfully }
       api: { condition: service_started }
-      web: { condition: service_started }
       nats: { condition: service_started }
     mem_limit: 256m
     cpus: 1.0
@@ -226,7 +208,7 @@ networks:
   # Postgres and the NATS client port live here only: no route out, nothing published.
   backend:
     internal: true
-  # Caddy to api/web/nats. Fixed subnet: SHIELD_TRUSTED_PROXIES is exactly this
+  # Caddy to api/nats. Fixed subnet: SHIELD_TRUSTED_PROXIES is exactly this
   # range, so X-Forwarded-For is believed only when set by Caddy.
   proxy:
     internal: true

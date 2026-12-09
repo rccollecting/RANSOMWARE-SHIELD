@@ -13,6 +13,8 @@
 	}
 }
 
+import /etc/caddy/console.caddy
+
 (security_headers) {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -62,7 +64,8 @@ http://{$SHIELD_APP_DOMAIN}, http://{$SHIELD_AGENTS_DOMAIN} {
 	}
 }
 
-# Console and API: normal TLS. The web app sets its own CSP (per-request nonce).
+# Console and API: normal TLS. The console CSP is per page, hashed at build time and
+# imported through the `console` snippet (csp.caddy). API responses carry no CSP.
 {$SHIELD_APP_DOMAIN} {
 	import security_headers
 
@@ -74,9 +77,8 @@ http://{$SHIELD_APP_DOMAIN}, http://{$SHIELD_AGENTS_DOMAIN} {
 		}
 	}
 
+	# The console is static files baked into the caddy image (no Node.js at runtime).
 	handle {
-		reverse_proxy web:3000 {
-			header_up X-Forwarded-For {remote_host}
-		}
+		import console
 	}
 }

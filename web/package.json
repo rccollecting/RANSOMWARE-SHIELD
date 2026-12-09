@@ -21,13 +21,14 @@
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.1",
     "jsdom": "31.0.1",
+    "parse5": "8.1.1",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   },
   "scripts": {
     "dev": "next dev",
-    "start": "next start",
     "build": "next build",
+    "postbuild": "node scripts/csp-from-export.mjs out",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

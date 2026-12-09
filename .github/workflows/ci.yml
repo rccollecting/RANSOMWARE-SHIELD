@@ -90,6 +90,14 @@ jobs:
       - run: pnpm -r --if-present run lint
       - run: pnpm -r --if-present run typecheck
       - run: pnpm --filter web test
+      # Static export + CSP hashes (postbuild). Fails on inline handlers, javascript: URLs
+      # or foreign-origin scripts; the checks below prove the postbuild really ran.
+      - name: web build (static export and CSP)
+        run: |
+          pnpm --filter web build
+          test -s web/out/_shield/csp.caddy
+          test -s web/out/_shield/csp.json
+          ! grep -rq "unsafe-" web/out/_shield/
 
   agent-windows:
     name: agent (windows)

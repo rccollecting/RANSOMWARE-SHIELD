@@ -1,0 +1,26 @@
+# Static console (Next.js export). Shared by every Caddyfile that serves the web app
+# (compose today, the Windows one in PR 1.34v): `import <path>/console.caddy` once at the
+# top level, then `import console` inside the app site block. Needs SHIELD_CONSOLE_ROOT,
+# the directory holding the export (`web/out`).
+#
+# The per-page Content-Security-Policy comes from `web/scripts/csp-from-export.mjs`
+# (hashes computed at build time, design 19.6); the fixed headers below are the ones
+# the old `proxy.ts` set per request.
+(console) {
+	root * {$SHIELD_CONSOLE_ROOT}
+
+	header {
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	}
+
+	import {$SHIELD_CONSOLE_ROOT}/_shield/csp.caddy
+
+	# Content-hashed file names: safe to cache forever.
+	@static path /_next/static/*
+	header @static Cache-Control "public, max-age=31536000, immutable"
+
+	file_server
+}
