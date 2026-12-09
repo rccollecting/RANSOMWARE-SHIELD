@@ -22,6 +22,7 @@ type fakeBus struct {
 	sent   []published
 	failAt int // fail the Nth publish call (1-based); 0 = never
 	calls  int
+	down   bool // every publish fails
 	reqs   []request
 	reply  func(subject string, data []byte) ([]byte, error)
 }
@@ -30,7 +31,7 @@ func (b *fakeBus) Publish(_ context.Context, subject, msgID string, _ []byte) er
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls++
-	if b.failAt != 0 && b.calls == b.failAt {
+	if b.down || (b.failAt != 0 && b.calls == b.failAt) {
 		return errors.New("bus down")
 	}
 	b.sent = append(b.sent, published{subject, msgID})

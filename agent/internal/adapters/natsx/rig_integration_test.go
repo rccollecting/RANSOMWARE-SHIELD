@@ -223,12 +223,12 @@ func startRig(t *testing.T) *rig {
 	r.serverPin = app.SPKIPin(serverCA.cert)
 	var ws string
 	r.tcpAddr, ws = startNATS(t, map[string][]byte{
-		"nats-server.conf":          []byte(natsConf),
-		"server.pem":                append(append([]byte{}, srv.certPEM...), serverCA.pem...),
-		"server.key":                srv.keyPEM,
-		"agent-ca.pem":              r.agentCA.pem,
-		"auth/operator.jwt":         []byte(opJWT + "\n"),
-		"auth/system_account.conf":  []byte("system_account: " + sysPub + "\n"),
+		"nats-server.conf":           []byte(natsConf),
+		"server.pem":                 append(append([]byte{}, srv.certPEM...), serverCA.pem...),
+		"server.key":                 srv.keyPEM,
+		"agent-ca.pem":               r.agentCA.pem,
+		"auth/operator.jwt":          []byte(opJWT + "\n"),
+		"auth/system_account.conf":   []byte("system_account: " + sysPub + "\n"),
 		"auth/resolver_preload.conf": []byte(fmt.Sprintf("resolver_preload: {\n  %s: %q\n}\n", sysPub, sysJWT)),
 	})
 	r.proxy = newProxy(t, ws)

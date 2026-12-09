@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"ransomware-shield/agent/internal/adapters/store"
@@ -32,6 +33,21 @@ type Channel struct {
 	Bus     Bus
 	Outbox  Outbox
 	Policy  ports.PolicyStore
+	// Audit records rejected policies and server ips. Optional.
+	Audit ports.AuditLog
+	// Version is the agent version reported in the heartbeat.
+	Version string
+	// State supplies the sensor states of the heartbeat. Optional.
+	State func() HeartbeatState
+	// OnServerIPs receives the server addresses the heartbeat reply carried,
+	// only when they pass validation. Optional.
+	OnServerIPs func([]string)
+	// HeartbeatEvery is the heartbeat period (default 15s).
+	HeartbeatEvery time.Duration
+	// DrainEvery is how often the outbox is checked (default 1s).
+	DrainEvery time.Duration
+	// MaxBackoff caps the pause after failed sends (default 30s).
+	MaxBackoff time.Duration
 	// Batch bounds how many entries are held in memory at once.
 	Batch int
 	// OnError receives non-fatal failures (dropped entries). Optional.
@@ -39,9 +55,71 @@ type Channel struct {
 }
 
 const (
-	defaultBatch = 64
-	publishTTL   = 5 * time.Second
+	defaultBatch          = 64
+	publishTTL            = 5 * time.Second
+	heartbeatTTL          = 10 * time.Second
+	defaultHeartbeatEvery = 15 * time.Second
+	defaultDrainEvery     = time.Second
+	defaultMaxBackoff     = 30 * time.Second
 )
+
+// Run drains the outbox and sends the heartbeat until ctx is done. Failures
+// never stop it: the agent keeps working and queueing while the bus is away,
+// and a failed pass backs off up to MaxBackoff instead of hammering it.
+func (c *Channel) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		c.heartbeatLoop(ctx)
+	}()
+	c.drainLoop(ctx)
+	wg.Wait()
+	return nil
+}
+
+func (c *Channel) drainLoop(ctx context.Context) {
+	every := orDefault(c.DrainEvery, defaultDrainEvery)
+	ceiling := orDefault(c.MaxBackoff, defaultMaxBackoff)
+	wait := every
+	for sleep(ctx, wait) {
+		if _, err := c.Drain(ctx); err != nil && ctx.Err() == nil {
+			wait = min(max(wait*2, every), ceiling)
+			continue
+		}
+		wait = every
+	}
+}
+
+func (c *Channel) heartbeatLoop(ctx context.Context) {
+	every := orDefault(c.HeartbeatEvery, defaultHeartbeatEvery)
+	for ok := true; ok; ok = sleep(ctx, every) {
+		hctx, cancel := context.WithTimeout(ctx, heartbeatTTL)
+		if _, err := c.Heartbeat(hctx); err != nil && ctx.Err() == nil {
+			c.report(err)
+		}
+		cancel()
+	}
+}
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return def
+}
+
+// sleep waits d and reports whether ctx is still live.
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
 
 func (c *Channel) batch() int {
 	if c.Batch > 0 {

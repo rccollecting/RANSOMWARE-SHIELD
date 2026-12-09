@@ -518,11 +518,12 @@ Tests: flujo en Linux con fake de cifrado; DPAPI en integración Windows.
 ### PR 1.30 Canal NATS del agente, outbox y heartbeat (~390 líneas, depende de: 1.8, 1.16, 1.17, 1.29)
 Meta: `wss` + mTLS + JWT, envío de outbox y heartbeat cada 15 s.
 Specs: `agent-enrollment` "Canal mTLS saliente", "Heartbeat", "Reconexión", "Reinicio sin red"; `control-plane-deployment` "Caída del bus".
-- [ ] 1.30.1 Test primero (integración, NATS real): 50 eventos encolados salen en orden y una sola vez; agente con cert revocado es rechazado
-- [ ] 1.30.2 Crear `adapters/natsx/channel.go` (conexión, reconexión, `Nats-Msg-Id` = UUID del evento)
-- [ ] 1.30.3 Heartbeat con versión de agente, de política, estado de sensores; aplicar `server_ips`
-- [ ] 1.30.4 `rpc.policy.get`: pedir, verificar, aplicar atómico y reportar versión
-- [ ] 1.30.5 Verificar [NV] `nats.go` por WebSocket a través de Caddy; si falla, documentar el fallback TCP 4222
+- [x] 1.30.1 Test primero (integración, NATS real): 50 eventos encolados salen en orden y una sola vez; agente con cert revocado es rechazado. Hecho: 50 eventos con corte forzado del transporte (cola intacta offline, reenvío al volver, repetidos descartados por `Nats-Msg-Id`), subjects de otro agente denegados, JWT vencido y revocado rechazados, cert cliente de otra CA rechazado, y un test que verifica que ningún secreto llega a los logs
+- [x] 1.30.2 Crear `adapters/natsx/channel.go` (conexión, reconexión, `Nats-Msg-Id` = UUID del evento). Hecho: `conn.go` (wss con mTLS, JWT de usuario y firma nkey con la seed sellada abierta solo al firmar, pin como en el enrolamiento, prefijo de inbox `_INBOX.<agente>`, reconexión sin buffer), `channel.go` (cola en orden, borra tras PubAck, backoff acotado), `wire.go` (outbox al shape de `contracts`)
+- [x] 1.30.3 Heartbeat con versión de agente, de política, estado de sensores; aplicar `server_ips`. Hecho: cada 15 s con `sensor_degraded=N` por sensor y ubicaciones de canarios omitidas; `server_ips` solo si todas pasan validación (sin loopback, multicast ni link-local, máx. 16), si no se rechazan todas y se audita. El cableado de `SkippedLocations()` del sensor canario al estado del heartbeat queda para 1.31 (ensamblado del servicio)
+- [x] 1.30.4 `rpc.policy.get`: pedir, verificar, aplicar atómico y reportar versión. Hecho: se pide cuando el heartbeat anuncia una versión mayor, se aplica con `PolicyStore.Apply` (firma con la clave del tenant, anti-replay, guardrails); un rechazo conserva la última buena y deja `policy_fetch_rejected` en la auditoría
+- [x] 1.30.5 Verificar [NV] `nats.go` por WebSocket a través de Caddy; si falla, documentar el fallback TCP 4222
+  - Hallazgo [NV] (2026-12-09): `nats.go` v1.56.0 funciona por `wss://` con mTLS (cert cliente de la CA de agentes), JWT de usuario y firma nkey, contra el listener WebSocket de nats-server 2.15.3 con TLS y `verify: true` (imagen fijada por digest). Verificado parcialmente: el salto a través de Caddy (`handle_path /nats`, terminación de mTLS y listener sin TLS) no se ejercitó aquí; queda para el smoke test del compose. El fallback TCP 4222 no hizo falta documentarlo: no hubo fallo
 Tests: integración con testcontainers.
 
 ### PR 1.31 Servicio Windows y tamper (~380 líneas, depende de: 1.8b, 1.21, 1.23, 1.23b, 1.24 a 1.28, 1.30)
