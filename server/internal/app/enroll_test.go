@@ -83,7 +83,7 @@ func newEnrollEnv(t *testing.T) *enrollEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealedKey, err := signer.Seal(testMasterKey, enrollTenant)
+	sealedKey, err := signer.Seal(testRing(t), enrollTenant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func newEnrollEnv(t *testing.T) *enrollEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealedSeed, err := acct.SealSeed(testMasterKey, enrollTenant)
+	sealedSeed, err := acct.SealSeed(testRing(t), enrollTenant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func newEnrollEnv(t *testing.T) *enrollEnv {
 	en := &Enrollment{
 		Now: clock,
 		Enroll: &AgentEnroller{
-			Store: st, CA: issuing, Root: root.Cert, MasterKey: testMasterKey, Now: clock,
+			Store: st, CA: issuing, Root: root.Cert, Keys: testRing(t), Now: clock,
 			AgentsURL: "wss://agents.example.test", ServerIPs: []string{"203.0.113.10"},
 			IPs: NewIPLimiter(10, time.Minute, clock), Tokens: NewIPLimiter(5, time.Minute, clock),
 		},

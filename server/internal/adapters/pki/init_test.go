@@ -1,13 +1,14 @@
 package pki
 
 import (
-	"encoding/base64"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 func TestInitWritesSealedMaterialWith0600(t *testing.T) {
@@ -98,10 +99,11 @@ func TestDevModeGeneratesMasterKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mk, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil || len(mk) != 32 {
-		t.Fatalf("dev master key invalid: %v (%d bytes)", err, len(mk))
+	v, key, err := keyring.ParseKey(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("dev master key invalid: %v", err)
 	}
+	mk, _ := keyring.New(v, map[int][]byte{v: key})
 	if _, _, err := LoadIssuing(dir, mk); err != nil {
 		t.Fatalf("dev PKI not loadable with its master key: %v", err)
 	}
@@ -112,7 +114,53 @@ func TestInitWithoutMasterKeyOutsideDevFails(t *testing.T) {
 	if err := Init(t.TempDir(), nil, InitOptions{Env: "production", Now: t0}); err == nil {
 		t.Fatal("init without master key accepted")
 	}
-	if err := Init(t.TempDir(), []byte("short"), InitOptions{Env: "dev", Now: t0}); err == nil {
-		t.Fatal("init with a short master key accepted")
+}
+
+func TestInitExportsRootKeyOutsideSecretsDirAndDoesNotKeepIt(t *testing.T) {
+	t.Parallel()
+	dir, media := t.TempDir(), filepath.Join(t.TempDir(), "root-ca.key")
+	if err := Init(dir, masterKey(t), InitOptions{Env: "production", Now: t0, RootExportPath: media}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, FileRootKey)); err == nil {
+		t.Error("root key still on the server")
+	}
+	if RootKeyInDir(dir) {
+		t.Error("RootKeyInDir reports a root key after export")
+	}
+	pemKey, err := os.ReadFile(media)
+	if err != nil || !strings.Contains(string(pemKey), "EC PRIVATE KEY") {
+		t.Fatalf("exported root key unreadable: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(media); st.Mode().Perm() != 0o600 {
+			t.Errorf("export mode = %v, want 0600", st.Mode().Perm())
+		}
+	}
+}
+
+func TestInitRefusesExportInsideSecretsDirOrOverExistingFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := Init(dir, masterKey(t), InitOptions{Env: "production", Now: t0, RootExportPath: filepath.Join(dir, "sub", "root.key")}); err == nil {
+		t.Fatal("export inside the secrets dir accepted")
+	}
+	existing := filepath.Join(t.TempDir(), "root.key")
+	if err := os.WriteFile(existing, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(t.TempDir(), masterKey(t), InitOptions{Env: "production", Now: t0, RootExportPath: existing}); err == nil {
+		t.Fatal("export over an existing file accepted")
+	}
+}
+
+func TestRootKeyInDirDetectsALeftoverRootKey(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := Init(dir, masterKey(t), InitOptions{Env: "production", Now: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if !RootKeyInDir(dir) {
+		t.Error("a root key on the server must be reported")
 	}
 }

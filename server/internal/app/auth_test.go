@@ -12,9 +12,20 @@ import (
 	"time"
 
 	"ransomware-shield/server/internal/domain"
+	"ransomware-shield/server/internal/keyring"
 )
 
 var testMasterKey = bytes.Repeat([]byte{9}, 32)
+
+// testRing is testMasterKey as a version 1 keyring.
+func testRing(t *testing.T) *keyring.Ring {
+	t.Helper()
+	r, err := keyring.New(1, map[int][]byte{1: testMasterKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
 
 // fakeStore is an in-memory Store.
 type fakeStore struct {

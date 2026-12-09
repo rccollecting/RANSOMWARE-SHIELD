@@ -18,6 +18,7 @@ import (
 
 	"ransomware-shield/server/internal/adapters/postgres"
 	"ransomware-shield/server/internal/app"
+	"ransomware-shield/server/internal/keyring"
 )
 
 func main() {
@@ -29,7 +30,7 @@ func main() {
 
 func run(args []string, getenv func(string) string) error {
 	if len(args) == 0 {
-		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|tenant|user|healthcheck")
+		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|doctor|tenant|user|healthcheck")
 	}
 	switch args[0] {
 	case "api", "migrate", "tenant", "user", "ingest", "worker":
@@ -37,8 +38,10 @@ func run(args []string, getenv func(string) string) error {
 		return healthcheckCommand(getenv)
 	case "pki":
 		return pkiCommand(args[1:], getenv)
+	case "doctor":
+		return doctorCommand(os.Stdout, getenv)
 	default:
-		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|tenant|user|healthcheck)", args[0])
+		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|doctor|tenant|user|healthcheck)", args[0])
 	}
 
 	cfg, err := app.Load(getenv)
@@ -79,13 +82,13 @@ func serve(ctx context.Context, cfg app.Config) error {
 	}
 	defer func() { _ = db.Close() }()
 
-	key, err := cfg.MasterKeyBytes()
+	keys, err := cfg.Keyring()
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           routes(db, key, cfg.TrustedProxies),
+		Handler:           routes(db, keys, cfg.TrustedProxies, func() []string { return secretsWarnings(cfg.SecretsDir) }),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -106,15 +109,15 @@ func serve(ctx context.Context, cfg app.Config) error {
 const sessionTTL = 8 * time.Hour
 
 // routes serves health checks and the authenticated API under /api/.
-func routes(db *sql.DB, masterKey []byte, trustedProxies []netip.Prefix) http.Handler {
+func routes(db *sql.DB, keys *keyring.Ring, trustedProxies []netip.Prefix, warnings func() []string) http.Handler {
 	root := http.NewServeMux()
 	auth := &app.Auth{
-		Store: &postgres.AuthStore{DB: db}, Now: time.Now, TTL: sessionTTL, MasterKey: masterKey,
+		Store: &postgres.AuthStore{DB: db}, Now: time.Now, TTL: sessionTTL, Keys: keys,
 		IPs:    app.NewIPLimiter(app.IPAttempts, app.IPWindow, time.Now),
 		Issuer: "Ransomware Shield", TrustedProxies: trustedProxies,
 	}
 	auth.Routes(root)
-	mountEnrollment(root, auth, db, masterKey, trustedProxies)
-	root.Handle("/", app.NewHandler(dbPinger{db}))
+	mountEnrollment(root, auth, db, keys, trustedProxies)
+	root.Handle("/", app.NewHandlerWithWarnings(dbPinger{db}, warnings))
 	return root
 }

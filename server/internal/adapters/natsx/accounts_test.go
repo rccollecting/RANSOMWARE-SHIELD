@@ -9,6 +9,8 @@ import (
 
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 var now = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -188,8 +190,12 @@ func TestSystemAndShieldAccounts(t *testing.T) {
 
 func TestAccountSeedSealedPerOwner(t *testing.T) {
 	t.Parallel()
-	master := make([]byte, 32)
-	if _, err := rand.Read(master); err != nil {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	master, err := keyring.New(1, map[int][]byte{1: raw})
+	if err != nil {
 		t.Fatal(err)
 	}
 	acc, _ := newOperator(t).NewTenantAccount("t-1", now)

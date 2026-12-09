@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nkeys"
 
 	"ransomware-shield/server/internal/adapters/pki"
+	"ransomware-shield/server/internal/keyring"
 )
 
 // Account names. Tenant accounts are named "tenant-<id>".
@@ -119,7 +120,7 @@ func (o *Operator) newAccount(name string, now time.Time, diskQuota int64) (*Acc
 
 // SealSeed encrypts the account seed under the master key, bound to ownerID
 // (the tenant id, or the account name for SHIELD and SYS).
-func (a *Account) SealSeed(master []byte, ownerID string) ([]byte, error) {
+func (a *Account) SealSeed(master *keyring.Ring, ownerID string) ([]byte, error) {
 	seed, err := a.kp.Seed()
 	if err != nil {
 		return nil, err
@@ -128,7 +129,7 @@ func (a *Account) SealSeed(master []byte, ownerID string) ([]byte, error) {
 }
 
 // LoadAccount rebuilds an Account from its JWT and a SealSeed result.
-func LoadAccount(accountJWT string, sealed, master []byte, ownerID string) (*Account, error) {
+func LoadAccount(accountJWT string, sealed []byte, master *keyring.Ring, ownerID string) (*Account, error) {
 	seed, err := pki.OpenKey(master, pki.PurposeNATSAccount, ownerID, sealed)
 	if err != nil {
 		return nil, err

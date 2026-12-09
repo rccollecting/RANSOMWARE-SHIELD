@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 // File names inside SHIELD_SECRETS_DIR.
@@ -29,12 +32,16 @@ type InitOptions struct {
 	Env string
 	Dev bool // generate a throwaway master key when none is given; never in production
 	Now time.Time
+	// RootExportPath, when set, receives the root CA private key (PEM, 0600)
+	// and the key is never stored in dir: the root stays offline (design 18.5).
+	// It must be outside dir and must not exist.
+	RootExportPath string
 }
 
 // Init creates the platform root CA and the issuing CA in dir, with both
 // private keys encrypted under the master key. It never overwrites: if any
 // target file exists it fails before writing anything.
-func Init(dir string, master []byte, opts InitOptions) error {
+func Init(dir string, master *keyring.Ring, opts InitOptions) error {
 	if opts.Dev && opts.Env == "production" {
 		return errors.New("pki init --dev is refused when SHIELD_ENV=production")
 	}
@@ -48,15 +55,22 @@ func Init(dir string, master []byte, opts InitOptions) error {
 			return fmt.Errorf("%s already exists in %s: refusing to overwrite existing PKI material", n, dir)
 		}
 	}
+	if err := checkRootExport(dir, opts.RootExportPath); err != nil {
+		return err
+	}
 	var devMasterB64 []byte
 	if generateMaster {
-		master = make([]byte, 32)
-		if _, err := rand.Read(master); err != nil {
+		raw := make([]byte, 32)
+		if _, err := rand.Read(raw); err != nil {
 			return err
 		}
-		devMasterB64 = []byte(base64.StdEncoding.EncodeToString(master) + "\n")
+		var err error
+		if master, err = keyring.New(1, map[int][]byte{1: raw}); err != nil {
+			return err
+		}
+		devMasterB64 = []byte(base64.StdEncoding.EncodeToString(raw) + "\n")
 	}
-	if len(master) != 32 {
+	if master == nil {
 		return errors.New("a 32 byte master key is required (SHIELD_MASTER_KEY_FILE)")
 	}
 
@@ -65,10 +79,6 @@ func Init(dir string, master []byte, opts InitOptions) error {
 		return err
 	}
 	issuing, err := NewIssuingCA(root, opts.Now)
-	if err != nil {
-		return err
-	}
-	rootKey, err := root.SealKey(master, PurposeRootCA)
 	if err != nil {
 		return err
 	}
@@ -84,9 +94,26 @@ func Init(dir string, master []byte, opts InitOptions) error {
 		data []byte
 	}{
 		{FileRootCert, pemCert(root.Cert)},
-		{FileRootKey, rootKey},
 		{FileIssuingCert, pemCert(issuing.Cert)},
 		{FileIssuingKey, issuingKey},
+	}
+	if opts.RootExportPath != "" {
+		der, err := x509.MarshalECPrivateKey(root.Key)
+		if err != nil {
+			return err
+		}
+		if err := writeNew(opts.RootExportPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})); err != nil {
+			return fmt.Errorf("export root key: %w", err)
+		}
+	} else {
+		rootKey, err := root.SealKey(master, PurposeRootCA)
+		if err != nil {
+			return err
+		}
+		files = append(files, struct {
+			name string
+			data []byte
+		}{FileRootKey, rootKey})
 	}
 	if generateMaster {
 		files = append(files, struct {
@@ -103,7 +130,7 @@ func Init(dir string, master []byte, opts InitOptions) error {
 }
 
 // LoadIssuing reads the issuing CA (decrypting its key) and the root certificate.
-func LoadIssuing(dir string, master []byte) (*CA, *x509.Certificate, error) {
+func LoadIssuing(dir string, master *keyring.Ring) (*CA, *x509.Certificate, error) {
 	rootDER, err := readPEMCert(filepath.Join(dir, FileRootCert))
 	if err != nil {
 		return nil, nil, err
@@ -125,6 +152,32 @@ func LoadIssuing(dir string, master []byte) (*CA, *x509.Certificate, error) {
 		return nil, nil, err
 	}
 	return ca, root, nil
+}
+
+// RootKeyInDir reports whether the root CA private key is on the server. It
+// should not be: the health checks warn about it (design 18.5).
+func RootKeyInDir(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, FileRootKey))
+	return err == nil
+}
+
+// checkRootExport validates the export target before anything is written.
+func checkRootExport(dir, target string) error {
+	if target == "" {
+		return nil
+	}
+	absDir, err1 := filepath.Abs(dir)
+	absTarget, err2 := filepath.Abs(target)
+	if err1 != nil || err2 != nil {
+		return errors.New("cannot resolve the root export path")
+	}
+	if rel, err := filepath.Rel(absDir, absTarget); err == nil && !strings.HasPrefix(rel, "..") {
+		return fmt.Errorf("root export path %s is inside the secrets dir: use removable media outside it", target)
+	}
+	if _, err := os.Lstat(absTarget); err == nil {
+		return fmt.Errorf("%s already exists: refusing to overwrite", target)
+	}
+	return nil
 }
 
 func pemCert(c *x509.Certificate) []byte {

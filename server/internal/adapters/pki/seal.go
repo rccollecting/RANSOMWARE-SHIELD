@@ -3,11 +3,10 @@
 package pki
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"errors"
 	"fmt"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 // Purpose names what a sealed key is for. It is bound into the AAD, so a
@@ -22,50 +21,40 @@ const (
 	PurposeNATSAccount   Purpose = "nats-account"
 )
 
-// SealKey encrypts a private key with AES-256-GCM under the master key. The
-// AAD binds purpose and tenant id, so a ciphertext cannot be swapped between
-// tenants or purposes. The random nonce is prepended.
-func SealKey(master []byte, purpose Purpose, tenantID string, plaintext []byte) ([]byte, error) {
-	gcm, err := newGCM(master)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("nonce: %w", err)
-	}
-	return gcm.Seal(nonce, nonce, plaintext, aad(purpose, tenantID)), nil
+// SealKey encrypts a private key with AES-256-GCM under the current master key
+// version. The value is "v<N>:" + nonce + ciphertext; the AAD binds purpose,
+// tenant id and version, so a ciphertext cannot be swapped between tenants,
+// purposes or relabeled to another key version.
+func SealKey(master *keyring.Ring, purpose Purpose, tenantID string, plaintext []byte) ([]byte, error) {
+	return master.Seal(aad(purpose, tenantID), plaintext)
 }
 
-// OpenKey decrypts a SealKey result.
-func OpenKey(master []byte, purpose Purpose, tenantID string, sealed []byte) ([]byte, error) {
-	gcm, err := newGCM(master)
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < gcm.NonceSize() {
-		return nil, errors.New("sealed key too short")
-	}
-	nonce, ct := sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():]
-	pt, err := gcm.Open(nil, nonce, ct, aad(purpose, tenantID))
+// OpenKey decrypts a SealKey result, or a value in the unversioned format of
+// earlier releases.
+func OpenKey(master *keyring.Ring, purpose Purpose, tenantID string, sealed []byte) ([]byte, error) {
+	pt, _, err := master.Open(aad(purpose, tenantID), aad(purpose, tenantID), sealed)
 	if err != nil {
 		return nil, errors.New("cannot open sealed key")
 	}
 	return pt, nil
 }
 
+// Reseal re-encrypts sealed under the current version. It reports whether it
+// changed anything: a value already at the current version is returned as is,
+// which makes a rotation idempotent and resumable.
+func Reseal(master *keyring.Ring, purpose Purpose, tenantID string, sealed []byte) ([]byte, bool, error) {
+	pt, ver, err := master.Open(aad(purpose, tenantID), aad(purpose, tenantID), sealed)
+	if err != nil {
+		return nil, false, errors.New("cannot open sealed key")
+	}
+	if ver == master.Current() {
+		return sealed, false, nil
+	}
+	out, err := master.Seal(aad(purpose, tenantID), pt)
+	return out, err == nil, err
+}
+
 // aad is length-prefixed so purpose and tenant cannot be shifted into each other.
 func aad(purpose Purpose, tenantID string) []byte {
 	return []byte(fmt.Sprintf("shield-key-v1|%d:%s|%d:%s", len(purpose), purpose, len(tenantID), tenantID))
-}
-
-func newGCM(key []byte) (cipher.AEAD, error) {
-	if len(key) != 32 {
-		return nil, errors.New("master key must be 32 bytes")
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
 }

@@ -27,7 +27,8 @@ func writeMasterKeyFile(t *testing.T) string {
 func TestPKIInitWritesToSecretsDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	err := pkiCommand([]string{"init"}, envMap(map[string]string{
+	media := filepath.Join(t.TempDir(), "root-ca.key")
+	err := pkiCommand([]string{"init", "--root-export", media}, envMap(map[string]string{
 		"SHIELD_ENV": "production", "SHIELD_SECRETS_DIR": dir, "SHIELD_MASTER_KEY_FILE": writeMasterKeyFile(t),
 	}))
 	if err != nil {
@@ -35,6 +36,46 @@ func TestPKIInitWritesToSecretsDir(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "issuing.key.enc")); err != nil {
 		t.Errorf("issuing key not written: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "root.key.enc")); err == nil {
+		t.Error("root key left on the server")
+	}
+	if _, err := os.Stat(media); err != nil {
+		t.Errorf("root key not exported: %v", err)
+	}
+}
+
+func TestPKIInitInProductionRequiresRootExport(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	err := pkiCommand([]string{"init"}, envMap(map[string]string{
+		"SHIELD_ENV": "production", "SHIELD_SECRETS_DIR": dir, "SHIELD_MASTER_KEY_FILE": writeMasterKeyFile(t),
+	}))
+	if err == nil || !strings.Contains(err.Error(), "--root-export") {
+		t.Fatalf("err = %v, want mention of --root-export", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("files written despite refusal: %v", entries)
+	}
+}
+
+func TestDoctorWarnsAboutRootKeyOnServerButDoesNotFail(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "root.key.enc"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := doctorCommand(&out, envMap(map[string]string{"SHIELD_SECRETS_DIR": dir})); err != nil {
+		t.Fatalf("doctor must warn, not fail: %v", err)
+	}
+	if !strings.Contains(out.String(), "WARN") || !strings.Contains(out.String(), "root") {
+		t.Errorf("no root key warning: %q", out.String())
+	}
+	clean := t.TempDir()
+	out.Reset()
+	if err := doctorCommand(&out, envMap(map[string]string{"SHIELD_SECRETS_DIR": clean})); err != nil || strings.Contains(out.String(), "WARN") {
+		t.Errorf("clean dir: err=%v out=%q", err, out.String())
 	}
 }
 

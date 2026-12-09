@@ -1,20 +1,23 @@
 package app
 
 import (
-	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
 	"net/url"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 // Config is the process configuration read from the environment.
 type Config struct {
 	Env            string // "production" (default) or "dev"
 	ListenAddr     string
+	SecretsDir     string // SHIELD_SECRETS_DIR, optional here: only the health checks read it
 	DB             DBConfig
-	MasterKey      string         // base64, from SHIELD_MASTER_KEY_FILE; never logged
+	MasterKey      string         // "[v<N>:]base64", from SHIELD_MASTER_KEY_FILE; never logged
+	PreviousKey    string         // same format, SHIELD_MASTER_KEY_PREVIOUS_FILE: only during a rotation
 	TrustedProxies []netip.Prefix // SHIELD_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is believed (empty by default)
 }
 
@@ -47,6 +50,7 @@ func LoadWith(getenv func(string) string, log *slog.Logger) (Config, error) {
 	cfg := Config{
 		Env:        def("SHIELD_ENV", "production"),
 		ListenAddr: def("SHIELD_LISTEN_ADDR", ":8080"),
+		SecretsDir: getenv("SHIELD_SECRETS_DIR"),
 		DB: DBConfig{
 			Host:      def("POSTGRES_HOST", "postgres"),
 			Port:      def("POSTGRES_PORT", "5432"),
@@ -75,6 +79,7 @@ func LoadWith(getenv func(string) string, log *slog.Logger) (Config, error) {
 	cfg.DB.OwnerPassword = secrets["POSTGRES_PASSWORD"]
 	cfg.DB.AppPassword = secrets["SHIELD_DB_APP_PASSWORD"] // optional here: only gives the app role a login
 	cfg.MasterKey = secrets["SHIELD_MASTER_KEY"]
+	cfg.PreviousKey = secrets["SHIELD_MASTER_KEY_PREVIOUS"]
 	proxies, err := ParseCIDRs(getenv("SHIELD_TRUSTED_PROXIES"))
 	if err != nil {
 		return Config{}, err
@@ -83,13 +88,26 @@ func LoadWith(getenv func(string) string, log *slog.Logger) (Config, error) {
 	return cfg, nil
 }
 
-// MasterKeyBytes decodes the base64 master key and checks it is 32 bytes.
-func (c Config) MasterKeyBytes() ([]byte, error) {
-	key, err := base64.StdEncoding.DecodeString(c.MasterKey)
-	if err != nil || len(key) != 32 {
-		return nil, fmt.Errorf("SHIELD_MASTER_KEY must be 32 bytes in base64")
+// Keyring builds the master key ring: the current key plus, only while a
+// rotation is in progress, the previous one. A key file is "v<N>:<base64>" or
+// bare base64 (version 1); the previous version must be older than the current.
+func (c Config) Keyring() (*keyring.Ring, error) {
+	ver, key, err := keyring.ParseKey(c.MasterKey)
+	if err != nil {
+		return nil, fmt.Errorf("SHIELD_MASTER_KEY_FILE: %w", err)
 	}
-	return key, nil
+	keys := map[int][]byte{ver: key}
+	if c.PreviousKey != "" {
+		pv, pk, err := keyring.ParseKey(c.PreviousKey)
+		if err != nil {
+			return nil, fmt.Errorf("SHIELD_MASTER_KEY_PREVIOUS_FILE: %w", err)
+		}
+		if pv >= ver {
+			return nil, fmt.Errorf("SHIELD_MASTER_KEY_PREVIOUS_FILE has version v%d, which must be older than the current v%d", pv, ver)
+		}
+		keys[pv] = pk
+	}
+	return keyring.New(ver, keys)
 }
 
 // DSN builds a connection string for the given user and password.

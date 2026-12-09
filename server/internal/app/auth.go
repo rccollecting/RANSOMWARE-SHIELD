@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"ransomware-shield/server/internal/domain"
+	"ransomware-shield/server/internal/keyring"
 )
 
 // SessionCookie uses the __Host- prefix: browsers only accept it with Secure,
@@ -56,7 +57,8 @@ type Auth struct {
 	Store          Store
 	Now            func() time.Time
 	TTL            time.Duration
-	MasterKey      []byte         // 32 bytes: seals the TOTP secrets
+	MasterKey      []byte         // 32 bytes: seals the TOTP secrets (single-key mode, version 1)
+	Keys           *keyring.Ring  // versioned keyring; when set it takes precedence over MasterKey
 	IPs            *IPLimiter     // login attempts per IP; nil disables the limit
 	Issuer         string         // shown by authenticator apps
 	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed (SHIELD_TRUSTED_PROXIES)

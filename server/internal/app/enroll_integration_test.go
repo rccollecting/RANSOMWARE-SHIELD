@@ -28,6 +28,7 @@ import (
 	"ransomware-shield/server/internal/adapters/postgres"
 	"ransomware-shield/server/internal/app"
 	"ransomware-shield/server/internal/domain"
+	"ransomware-shield/server/internal/keyring"
 	"ransomware-shield/server/internal/testutil"
 )
 
@@ -35,7 +36,7 @@ func TestEnrollEndpointConcurrentUseOfOneTokenLeavesOneHost(t *testing.T) {
 	owner, appdb := testutil.MigratedDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	master := make([]byte, 32)
+	master, _ := keyring.New(1, map[int][]byte{1: make([]byte, 32)})
 
 	st := &postgres.EnrollmentStore{DB: appdb}
 	tid, err := (&postgres.AuthStore{DB: appdb}).CreateTenant(ctx, "a")
@@ -61,7 +62,7 @@ func TestEnrollEndpointConcurrentUseOfOneTokenLeavesOneHost(t *testing.T) {
 	auth := &app.Auth{Now: time.Now}
 	mux := http.NewServeMux()
 	(&app.Enrollment{Auth: auth, Tokens: st, Now: time.Now, Enroll: &app.AgentEnroller{
-		Store: st, CA: issuing, Root: root.Cert, MasterKey: master, Now: time.Now, AgentsURL: "wss://agents.test",
+		Store: st, CA: issuing, Root: root.Cert, Keys: master, Now: time.Now, AgentsURL: "wss://agents.test",
 	}}).Routes(mux)
 	token := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
 	h := sha256.Sum256([]byte(token))

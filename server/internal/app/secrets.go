@@ -13,6 +13,7 @@ import (
 // (design 18.5).
 var secretVars = []string{
 	"SHIELD_MASTER_KEY",
+	"SHIELD_MASTER_KEY_PREVIOUS",
 	"POSTGRES_PASSWORD",
 	"SHIELD_DB_APP_PASSWORD",
 	"SMTP_PASSWORD",

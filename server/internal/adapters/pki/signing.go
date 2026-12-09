@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 // kidBytes is how much of the public key hash the kid keeps.
@@ -78,12 +80,12 @@ func (k *TenantKey) Sign(p SignedPayload) ([]byte, error) {
 }
 
 // Seal encrypts the private key for storage, bound to the tenant.
-func (k *TenantKey) Seal(master []byte, tenantID string) ([]byte, error) {
+func (k *TenantKey) Seal(master *keyring.Ring, tenantID string) ([]byte, error) {
 	return SealKey(master, PurposeTenantSigning, tenantID, k.priv.Seed())
 }
 
 // LoadTenantKey decrypts a Seal result. It fails for any other tenant id.
-func LoadTenantKey(master []byte, tenantID string, sealed []byte) (*TenantKey, error) {
+func LoadTenantKey(master *keyring.Ring, tenantID string, sealed []byte) (*TenantKey, error) {
 	seed, err := OpenKey(master, PurposeTenantSigning, tenantID, sealed)
 	if err != nil {
 		return nil, err

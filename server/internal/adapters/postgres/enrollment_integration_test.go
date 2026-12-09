@@ -17,6 +17,7 @@ import (
 	"ransomware-shield/server/internal/adapters/pki"
 	"ransomware-shield/server/internal/adapters/postgres"
 	"ransomware-shield/server/internal/domain"
+	"ransomware-shield/server/internal/keyring"
 	"ransomware-shield/server/internal/testutil"
 )
 
@@ -44,7 +45,7 @@ func newEnrollEnv(t *testing.T) *enrollEnv {
 
 func (e *enrollEnv) provision(t *testing.T, tenant string) {
 	t.Helper()
-	master := make([]byte, 32)
+	master, _ := keyring.New(1, map[int][]byte{1: make([]byte, 32)})
 	key, err := pki.GenerateTenantKey()
 	if err != nil {
 		t.Fatal(err)

@@ -23,6 +23,7 @@ import (
 	"ransomware-shield/server/internal/adapters/natsx"
 	"ransomware-shield/server/internal/adapters/pki"
 	"ransomware-shield/server/internal/domain"
+	"ransomware-shield/server/internal/keyring"
 )
 
 // Enrollment bounds.
@@ -46,7 +47,7 @@ type AgentEnroller struct {
 	Store          EnrollStore
 	CA             *pki.CA           // issuing CA
 	Root           *x509.Certificate // returned with the issuing cert as ca_chain
-	MasterKey      []byte
+	Keys           *keyring.Ring
 	Now            func() time.Time
 	AgentsURL      string
 	ServerIPs      []string
@@ -135,11 +136,11 @@ func (a *AgentEnroller) handle(w http.ResponseWriter, r *http.Request) {
 // JWT comes from the grant (the token row), never from the request.
 func (a *AgentEnroller) issue(g domain.EnrollGrant, pub *ecdsa.PublicKey, nkeyPub string) (domain.EnrollIssued, enrollResponse, error) {
 	now := a.Now()
-	signer, err := pki.LoadTenantKey(a.MasterKey, g.TenantID, g.Keys.SigningKeyEnc)
+	signer, err := pki.LoadTenantKey(a.Keys, g.TenantID, g.Keys.SigningKeyEnc)
 	if err != nil {
 		return domain.EnrollIssued{}, enrollResponse{}, fmt.Errorf("open tenant key: %w", err)
 	}
-	account, err := natsx.LoadAccount(g.Keys.NATSAccountJWT, g.Keys.NATSSeedEnc, a.MasterKey, g.TenantID)
+	account, err := natsx.LoadAccount(g.Keys.NATSAccountJWT, g.Keys.NATSSeedEnc, a.Keys, g.TenantID)
 	if err != nil {
 		return domain.EnrollIssued{}, enrollResponse{}, fmt.Errorf("open nats account: %w", err)
 	}

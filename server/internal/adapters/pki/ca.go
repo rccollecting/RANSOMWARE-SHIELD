@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ransomware-shield/server/internal/keyring"
 )
 
 // Certificate lifetimes. Agent certs are renewed at 2/3 of their life (design 5.4).
@@ -149,7 +151,7 @@ func newSerial() (*big.Int, error) {
 }
 
 // SealKey returns the CA private key encrypted under the master key.
-func (c *CA) SealKey(master []byte, purpose Purpose) ([]byte, error) {
+func (c *CA) SealKey(master *keyring.Ring, purpose Purpose) ([]byte, error) {
 	der, err := x509.MarshalECPrivateKey(c.Key)
 	if err != nil {
 		return nil, err
@@ -158,7 +160,7 @@ func (c *CA) SealKey(master []byte, purpose Purpose) ([]byte, error) {
 }
 
 // LoadCA rebuilds a CA from its DER certificate and sealed private key.
-func LoadCA(certDER, sealedKey, master []byte, purpose Purpose) (*CA, error) {
+func LoadCA(certDER, sealedKey []byte, master *keyring.Ring, purpose Purpose) (*CA, error) {
 	cert, err := x509.ParseCertificate(certDER)
 	if err != nil {
 		return nil, err

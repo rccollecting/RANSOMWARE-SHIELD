@@ -7,15 +7,33 @@ import (
 	"net/http"
 
 	"ransomware-shield/server/internal/domain"
+	"ransomware-shield/server/internal/keyring"
 )
 
 // ErrReauth means the TOTP step-up failed (missing, wrong or already used code).
 var ErrReauth = errors.New("re-authentication failed")
 
+// TOTPContext is the AAD context of a user's sealed TOTP secret, so the value
+// cannot be moved to another account.
+func TOTPContext(userID string) []byte { return []byte("totp|" + userID) }
+
+// keys returns the keyring, or a single-key ring (version 1) built from
+// MasterKey. Values sealed before key versioning open through the legacy path.
+func (a *Auth) keys() *keyring.Ring {
+	if a.Keys != nil {
+		return a.Keys
+	}
+	r, err := keyring.New(1, map[int][]byte{1: a.MasterKey})
+	if err != nil {
+		panic("auth: master key must be 32 bytes") // wiring bug
+	}
+	return r
+}
+
 // checkTOTP verifies a code against the sealed secret and consumes its step,
 // so the same code can never be used twice (login or step-up).
 func (a *Auth) checkTOTP(ctx context.Context, p domain.Principal, sealed []byte, lastStep int64, code string) bool {
-	secret, err := Open(a.MasterKey, sealed)
+	secret, _, err := a.keys().Open(TOTPContext(p.UserID), nil, sealed)
 	if err != nil {
 		slog.Error("open totp secret", "err", err)
 		return false
@@ -72,7 +90,7 @@ func (a *Auth) totpEnroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	sealed, err := Seal(a.MasterKey, []byte(secret))
+	sealed, err := a.keys().Seal(TOTPContext(p.UserID), []byte(secret))
 	if err != nil {
 		slog.Error("seal totp secret", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -100,7 +118,7 @@ func (a *Auth) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no enrollment in progress", http.StatusConflict)
 		return
 	}
-	secret, err := Open(a.MasterKey, sealed)
+	secret, _, err := a.keys().Open(TOTPContext(p.UserID), nil, sealed)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
