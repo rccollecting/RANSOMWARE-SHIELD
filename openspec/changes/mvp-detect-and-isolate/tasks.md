@@ -335,10 +335,10 @@ Tests: integración Postgres + NATS.
 ### PR 1.16 Ingest de eventos (~380 líneas, depende de: 1.10, 1.14)
 Meta: stream `EVENTS`, consumidor durable, validación y atribución por credencial.
 Specs: `tenant-management` "Evento con tenant falso"; `agent-enrollment` "Reconexión" (dedupe); `control-plane-deployment` "Caída del bus".
-- [ ] 1.16.1 Test primero: evento con `tenant_id` ajeno se rechaza o cae en el tenant del subject y queda registro; mismo `Nats-Msg-Id` no duplica
-- [ ] 1.16.2 Crear stream `EVENTS` por cuenta (archivo, `max_age` 7 d, 1 GB, ventana de duplicados 2 min) y consumidor `ingest` (ack explícito, `max_deliver` 10)
-- [ ] 1.16.3 Crear `server/internal/app/ingest.go`: valida esquema (usa `contracts/gen/go`), persiste `signals` y `decisions` en `WithTenantTx`
-- [ ] 1.16.4 Si Postgres o NATS no están, responder error transitorio y no hacer ack
+- [x] 1.16.1 Test primero: evento con `tenant_id` ajeno se rechaza o cae en el tenant del subject y queda registro; mismo `Nats-Msg-Id` no duplica
+- [x] 1.16.2 Crear stream `EVENTS` por cuenta (archivo, `max_age` 7 d, 1 GB, ventana de duplicados 2 min) y consumidor `ingest` (ack explícito, `max_deliver` 10)
+- [x] 1.16.3 Crear `server/internal/app/ingest.go`: valida esquema (usa `contracts/gen/go`), persiste `signals` y `decisions` en `WithTenantTx`
+- [x] 1.16.4 Si Postgres o NATS no están, responder error transitorio y no hacer ack
 Tests: integración con NATS y Postgres reales.
 
 ### PR 1.17 Heartbeat, distribución de política y `heartbeat_lost` (~340 líneas, depende de: 1.16)

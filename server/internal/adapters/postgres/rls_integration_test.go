@@ -51,6 +51,9 @@ INSERT INTO sessions (tenant_id, user_id, token_hash, csrf_token, expires_at) SE
 	"audit_log": func(t, _, _ string) string {
 		return fmt.Sprintf(`INSERT INTO audit_log (tenant_id, seq, action, target, prev_hash, hash) VALUES ('%s', 1, 'seed', 'x', '\x00', '\x01')`, t)
 	},
+	"ingest_dead_letters": func(t, _, _ string) string {
+		return fmt.Sprintf(`INSERT INTO ingest_dead_letters (tenant_id, subject, deliveries, cause, payload) VALUES ('%s', 's', 10, 'c', '\x00')`, t)
+	},
 	"incident_events": func(t, _, inc string) string {
 		return fmt.Sprintf(`INSERT INTO incident_events (tenant_id, incident_id, kind) VALUES ('%s', '%s', 'k')`, t, inc)
 	},
