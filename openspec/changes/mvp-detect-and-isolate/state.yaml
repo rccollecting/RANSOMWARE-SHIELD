@@ -1,7 +1,9 @@
 change: mvp-detect-and-isolate
 artifact_store: openspec
-execution_mode: interactive
-delivery_strategy: ask-on-risk
+execution_mode: automatic
+delivery_strategy: auto-chain
+chain_strategy: stacked-to-main
+# 2026-12-08: el usuario pidió "avanzá con todo" y delegó las decisiones en el rol de CISO
 updated: 2026-12-08
 
 phases:
@@ -9,7 +11,7 @@ phases:
   proposal: done
   spec: done
   design: done
-  tasks: pending
+  tasks: done
   apply: pending
   verify: pending
   archive: pending

@@ -1,0 +1,743 @@
+# Tasks: MVP detectar y aislar (`mvp-detect-and-isolate`)
+
+Nota de forma: el skill pide < 530 palabras, pero este cambio tiene 64 slices. Cada tarea va en 1 línea y los detalles viven en `design.md` (se cita la sección). Numeración: `PR E.N` es el slice, `E.N.k` la tarea.
+
+## Review Workload Forecast
+
+| Field | Value |
+|-------|-------|
+| Estimated changed lines | 20.000 a 22.000 (E1: 12.000 a 13.000, E2: 8.000 a 9.000) |
+| 400-line budget risk | High |
+| Chained PRs recommended | Yes |
+| Suggested split | 64 PRs de <= 400 líneas: 40 en Entrega 1 y 24 en Entrega 2 |
+| Delivery strategy | ask-on-risk |
+| Chain strategy | pending (sugerida: stacked-to-main, ver riesgos) |
+
+Decision needed before apply: Yes
+Chained PRs recommended: Yes
+Chain strategy: pending
+400-line budget risk: High
+
+Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca `linguist-generated` y no cuenta para las 400 líneas; (b) vista web en vivo por polling cada 5 s (el design no fija mecanismo, cumple <= 10 s); (c) más de 2 PRs encadenados requieren PR tracker en borrador (chained-pr).
+
+### Suggested Work Units
+
+| Unit | Goal | PRs | Notes |
+|------|------|-----|-------|
+| U1 | Repo listo + contratos | 1.1, 1.2 | Base de todo. Con 1.1 el repo ya queda con CI en GitHub |
+| U2 | Dominio y pipeline del agente (Linux) | 1.3 a 1.8 | Pista A, sin Windows |
+| U3 | Servidor: datos, auth, PKI, NATS, enrolamiento, ingest, incidentes, API | 1.9 a 1.20 | Pista B |
+| U4 | Sensores Windows | 1.21 a 1.28 | Pista D, necesita puertos de 1.6 |
+| U5 | Agente instalable, canal y servicio | 1.29 a 1.33 | Une pistas A, B y D |
+| U6 | Deploy, docs, laboratorio | 1.34 a 1.36 | Pista F |
+| U7 | Web mínima | 1.37 a 1.40 | Pista E |
+| U8 | Respuesta en el agente | 2.1 a 2.9 | WFP, kill, comandos, break-glass, kill switch |
+| U9 | Aprobación humana | 2.10 a 2.17 | Servidor, push, mobile, web E2 |
+| U10 | Reporte, feed, cierre | 2.18 a 2.24 | Plantilla, narrativa, feed, lab E2 |
+
+### Grupos paralelizables (sin dependencia entre sí, una vez cumplidas las deps)
+
+| Grupo | Slices | Condición |
+|-------|--------|-----------|
+| G1 | 1.2 y 1.3 | tras 1.1 |
+| G2 | pista A (1.4 a 1.8) y pista B (1.9 a 1.13) | tras 1.1; B no toca el agente |
+| G3 | 1.21 a 1.28 (sensores) entre sí, y 1.34 (deploy) | sensores tras 1.6; deploy tras 1.9 y 1.15 |
+| G4 | web 1.37 con servidor 1.16 a 1.20 | 1.37 solo necesita 1.2 y 1.12 |
+| G5 | 2.1 a 2.4 (agente) con 2.6, 2.10 (servidor) | tras 1.31 y 1.18 respectivamente |
+| G6 | 2.14 (mobile) con 2.18 (reporte) y 2.20 (feed servidor) | tras sus deps |
+
+Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./internal/app/...` (unit, cualquier SO); `cd agent && go test ./...` (Windows); `cd agent && go test -tags=integration ./internal/adapters/windows/...` (Windows, admin); `cd server && go test ./...`; `cd server && go test -tags=integration ./...` (Docker); `pnpm --filter web test`; `pnpm --filter mobile test`; `golangci-lint run ./...`; `pnpm -r lint`; `pnpm -r typecheck`.
+
+---
+
+# PARTE 1: ENTREGA 1 (modo sombra, se pilotea sola)
+
+Criterio de cierre E1 (proposal): Critical en sombra <= 2 s p95, <= 1 Critical falso por 100 hosts/semana, CPU < 2 % y RAM < 150 MB, evento en web <= 10 s, servidor en < 30 min. Nada de E1 ejecuta acciones de respuesta.
+
+## 1. Bootstrap y contratos
+
+### PR 1.1 Bootstrap del monorepo y CI (~320 líneas, depende de: nada)
+Meta: repo listo en GitHub: módulos, workspaces, lint, tests y CI verde con un test humo por módulo.
+Specs: habilita todas; `control-plane-deployment` "Secretos fuera del repositorio".
+- [ ] 1.1.1 Crear `go.work`, `agent/go.mod`, `server/go.mod`, `contracts/gen/go/go.mod` con un `doc.go` y un test humo en cada uno
+- [ ] 1.1.2 Crear `pnpm-workspace.yaml`, `package.json` raíz con scripts `lint` y `typecheck`, `web/` y `mobile/` vacíos con `package.json` mínimo
+- [ ] 1.1.3 Crear `.golangci.yml` y `tools/` con `go.mod` para `ransim` (solo `main.go` vacío)
+- [ ] 1.1.4 Crear `.github/workflows/ci.yml`: job ubuntu (golangci-lint, `go test` de server y dominio del agente, `pnpm -r lint` y `typecheck`) y job windows (solo `go build` y `go test ./...` del agente con `GOOS=windows`)
+- [ ] 1.1.5 Modificar `.gitignore`: agregar `*.nk`, `*.creds`, `*.p8`, `*service-account*.json`
+- [ ] 1.1.6 Marcar `contracts/gen/**` como `linguist-generated` en `.gitattributes`
+- [ ] 1.1.7 Modificar `README.md` con la estructura del monorepo y los comandos de test del design §14
+Tests: los tests humo corren verdes en CI en ubuntu y windows. Un PR de prueba con un error de lint hace fallar el job.
+
+### PR 1.2 Contratos OpenAPI y generación (~380 líneas escritas + generado, depende de: 1.1)
+Meta: fuente única de tipos de REST y de eventos NATS, con chequeo de drift en CI.
+Specs: `endpoint-detection` (forma de Signal), `agent-enrollment` (heartbeat, política), `tenant-management` "Atribución por credencial".
+- [ ] 1.2.1 Escribir `contracts/openapi/shield.v1.yaml` (OpenAPI 3.0.3) con schemas `Signal`, `Decision`, `Heartbeat`, `SignedEnvelope`, `Policy`, `AgentEvent`
+- [ ] 1.2.2 Agregar rutas E1: enroll, login, hosts, incidents, allowlist, protected, policies, enrollment-tokens (solo firma y errores)
+- [ ] 1.2.3 Configurar `oapi-codegen` a `contracts/gen/go` y `openapi-typescript` a `contracts/gen/ts`, con script `scripts/gen.sh` (o `pnpm gen`)
+- [ ] 1.2.4 Agregar job de CI que regenera y falla si hay diff
+- [ ] 1.2.5 Test: validar el YAML con un linter OpenAPI y compilar `contracts/gen/go`
+Tests: CI de drift rojo si se edita el YAML sin regenerar.
+
+## 2. Pista A: dominio y pipeline del agente (Linux)
+
+### PR 1.3 Score puro (~350 líneas, depende de: 1.1)
+Meta: `Engine.Observe` con noisy-OR, decaimiento, topes por tipo, disparo directo e histéresis.
+Specs: `risk-scoring` Score local, Umbrales, Canario es Critical; escenarios "Señales independientes", "Decaimiento", "Cruce de umbral", "Canario tocado".
+- [ ] 1.3.1 Test primero: tabla con los ejemplos del design §4.3 (shadow delete + masiva = 85, + ráfaga = 95; hash solo = 77)
+- [ ] 1.3.2 Crear `agent/internal/domain/signal.go` y `weights.go` (tabla de pesos y topes por defecto)
+- [ ] 1.3.3 Crear `agent/internal/domain/score.go`: ventana W=300 s, decaimiento H=60 s, `P_k` con tope, score del host
+- [ ] 1.3.4 Agregar disparo directo `canary_modified` = 100 y niveles High >= 70 / Critical >= 90 con histéresis (-10 durante 120 s)
+- [ ] 1.3.5 Crear test de arquitectura `agent/internal/domain/arch_test.go` sobre `go list -deps` (domain solo stdlib; agent y server no se importan)
+Tests: table-driven tal cual, decaimiento por tiempo inyectado, un sensor solo no llega a Critical.
+
+### PR 1.4 Allowlist y `Decide` (~330 líneas, depende de: 1.3)
+Meta: función pura de decisión por nivel, perfil protegido, modo sombra y kill switch.
+Specs: `risk-scoring` Allowlist, Modo sombra por defecto ("Backup legítimo", "Critical en sombra"); `incident-management` "Etiqueta sin servidor"; `endpoint-detection` "Proceso allowlisted toca un canario".
+- [ ] 1.4.1 Test primero: matriz nivel x protegido x modo x kill switch (design §4.4), incluida la salida "habría hecho: ..."
+- [ ] 1.4.2 Crear `agent/internal/domain/allowlist.go`: SHA-256 o firmante + ruta, ruta sola rechazada, proceso permitido da p=0
+- [ ] 1.4.3 Crear `agent/internal/domain/decide.go` con `Decide(a, p, h, ks) []Action` y exclusión de procesos críticos y sin atribución
+- [ ] 1.4.4 Defaults: `mode=shadow`, `auto_enabled=false`
+Tests: ningún camino en sombra devuelve acciones ejecutables; protegido nunca devuelve `isolate_full` automático.
+
+### PR 1.5 Política firmada y anti-replay (~330 líneas, depende de: 1.3)
+Meta: sobre `{kid,payload,sig}` Ed25519, verificación y política v1 con defaults embebidos.
+Specs: `risk-scoring` Política versionada ("Servidor inalcanzable", "Política vieja", "Política corrupta"); `host-isolation` órdenes inválidas.
+- [ ] 1.5.1 Test primero: firma inválida, `seq` menor o igual, vencido, otro tenant, tolerancia de reloj ±5 min
+- [ ] 1.5.2 Crear `agent/internal/domain/envelope.go` (verificación sobre bytes exactos) y `policy.go` (campos de design §4.6)
+- [ ] 1.5.3 Embeber defaults en `agent/internal/domain/policy_default.go`
+- [ ] 1.5.4 Test de re-verificación de política cacheada que no valida: arranca en sombra con defaults
+Tests: tabla de sobres inválidos, ninguno se aplica.
+
+### PR 1.6 Pipeline, puertos y dobles (~380 líneas, depende de: 1.4, 1.5)
+Meta: sensores a enriquecedor a score a decisor a outbox, 100 % con fakes.
+Specs: `endpoint-detection` "Detección sin nube ni LLM" ("Sin red"); `risk-scoring` "Critical en sombra".
+- [ ] 1.6.1 Crear `agent/internal/ports/ports.go` con `SignalSource`, `Isolator`, `ProcessKiller`, `PolicyStore`, `EventSink`, `Clock` (design §12)
+- [ ] 1.6.2 Crear `agent/internal/adapters/fake/` (señales en memoria, sink, clock, isolator que registra)
+- [ ] 1.6.3 Crear `agent/internal/app/pipeline.go` (1 goroutine de score, enricher con timeout de 300 ms como puerto)
+- [ ] 1.6.4 Test: señal de canario en fake produce `Decision` Critical "habría aislado" y 0 llamadas al Isolator
+- [ ] 1.6.5 Test: sin sink disponible, los eventos quedan en el outbox fake
+Tests: `go test ./internal/app/...`.
+
+### PR 1.7 Replay de trazas y gate de FP (~320 líneas, depende de: 1.6)
+Meta: trazas JSONL benignas y maliciosas como gate de CI.
+Specs: `risk-scoring` "Calibración en piloto" (medición previa); `endpoint-detection` "Renombrado masivo".
+- [ ] 1.7.1 Crear `agent/internal/app/replay.go` que lee `agent/testdata/traces/*.jsonl` a señales con timestamps
+- [ ] 1.7.2 Crear trazas benignas: backup, Windows Update, compilación, extracción 7-Zip, sync de OneDrive
+- [ ] 1.7.3 Crear traza maliciosa sintética (canario; shadow delete + masiva + ráfaga)
+- [ ] 1.7.4 Test gate: 0 Critical en benignas y Critical en la maliciosa; falla el CI si cambia
+Tests: el replay corre en ubuntu.
+
+### PR 1.8 Store bbolt: outbox, política, estado (~350 líneas, depende de: 1.6)
+Meta: persistencia local que sobrevive reinicios.
+Specs: `agent-enrollment` "Persistencia ante reinicio", "Entrega de eventos tras reconexión" (orden y dedupe); `risk-scoring` "Servidor inalcanzable".
+- [ ] 1.8.1 Test primero: reabrir el archivo conserva identidad, política y cola; 50 eventos salen en orden con UUID estable
+- [ ] 1.8.2 Crear `agent/internal/adapters/store/` (bbolt: buckets outbox, policy, state, identity)
+- [ ] 1.8.3 Implementar `EventSink` respaldado por outbox con reintento y marca de enviado
+- [ ] 1.8.4 `PolicyStore` que re-verifica la política al cargar (usa 1.5)
+Tests: `go test ./internal/adapters/store/...` (puro Go, corre en ubuntu).
+
+## 3. Pista B: servidor
+
+### PR 1.9 Esqueleto `shieldd`, migraciones base y arnés de integración (~380 líneas, depende de: 1.1)
+Meta: binario con subcomandos, salud, config con error claro y Postgres de test.
+Specs: `control-plane-deployment` "Variable obligatoria faltante", "Salud y guía"; `tenant-management` base.
+- [ ] 1.9.1 Crear `server/cmd/shieldd/main.go` con subcomandos `api|ingest|worker|migrate|pki` (solo `api` y `migrate` activos)
+- [ ] 1.9.2 Crear `server/internal/app/config.go`: lee env, falla nombrando la variable faltante
+- [ ] 1.9.3 Crear endpoint `/healthz` y `/readyz` (chequea Postgres)
+- [ ] 1.9.4 Crear `server/migrations/0001_base.sql` (goose): roles `shield_owner` y `shield_app`, tablas `tenants`, `users`, `hosts`
+- [ ] 1.9.5 Crear arnés `server/internal/testutil/pg.go` con testcontainers-go (tag `integration`)
+- [ ] 1.9.6 Test: config sin `POSTGRES_PASSWORD` falla con el nombre de la variable; migrate aplica sobre Postgres real
+Tests: unit de config en CI; integración con Docker en CI ubuntu.
+
+### PR 1.10 Migraciones E1 restantes y RLS forzada (~330 líneas SQL, depende de: 1.9)
+Meta: todo el esquema E1 con RLS forzada.
+Specs: `tenant-management` "Aislamiento de datos por RLS".
+- [ ] 1.10.1 Crear `server/migrations/0002_e1_schema.sql`: `enrollment_tokens`, `policies`, `allowlist_entries`, `signals` y `decisions` particionadas por mes, `incidents`, `incident_events`
+- [ ] 1.10.2 Crear `0003_rls.sql`: `ENABLE` y `FORCE ROW LEVEL SECURITY` + política `tenant_isolation` con `NULLIF(current_setting('app.tenant_id', true), '')` en cada tabla con `tenant_id`
+- [ ] 1.10.3 Función `SECURITY DEFINER` que devuelve solo `(tenant_id, id)` pendientes para jobs entre tenants
+- [ ] 1.10.4 `shield_app` sin `BYPASSRLS`
+Tests: se cubren en 1.11.
+
+### PR 1.11 Helper de tenant en transacción y suite RLS (~300 líneas, depende de: 1.10)
+Meta: `WithTenantTx` (set_config local) y test que recorre el catálogo.
+Specs: `tenant-management` "Acceso cruzado por ID", "Consulta sin contexto de tenant", "Test RLS automatizado".
+- [ ] 1.11.1 Test primero (integración): para cada tabla con `tenant_id` (descubierta por catálogo) un tenant A no lee ni escribe filas de B
+- [ ] 1.11.2 Crear `server/internal/adapters/postgres/tx.go` con `WithTenantTx(ctx, tenant, fn)` usando `set_config(..., true)`
+- [ ] 1.11.3 Test: sin contexto devuelve 0 filas y el insert falla; conexión reciclada no arrastra tenant
+- [ ] 1.11.4 Test: pedir por ID un incidente de otro tenant da "no encontrado"
+Tests: `cd server && go test -tags=integration ./...`; gate de CI.
+
+### PR 1.12 Tenants, usuarios, roles y sesiones (~390 líneas, depende de: 1.11)
+Meta: login con argon2id + TOTP, roles y sesiones revocables.
+Specs: `tenant-management` "Tenants, usuarios y roles" (alta, acción sin permiso), "Autenticación de usuarios" (usuario desactivado).
+- [ ] 1.12.1 Test primero: rol `viewer` recibe 403 al marcar `protegido`; usuario desactivado es rechazado en la siguiente solicitud
+- [ ] 1.12.2 Crear `server/internal/domain/authz.go` (roles `owner|approver|analyst|viewer`, `platform_admin`)
+- [ ] 1.12.3 Crear `server/internal/adapters/postgres/users.go` y `sessions` (argon2id, `totp_secret_enc` con `SHIELD_MASTER_KEY`)
+- [ ] 1.12.4 Crear `server/internal/app/auth.go` y handlers `POST /api/v1/auth/login`, `/logout`, alta de usuario; `shieldd tenant create` para `platform_admin`
+- [ ] 1.12.5 Middleware: cookie `__Host-`, CSRF en mutaciones, expiración y revocación
+Tests: unit de authz y de middleware; integración de login contra Postgres.
+
+### PR 1.13 PKI y firmas por tenant (~380 líneas, depende de: 1.9)
+Meta: CA, certs de agente, claves Ed25519 de tenant cifradas en reposo.
+Specs: `agent-enrollment` "Canal mTLS saliente" (certificado revocado); soporte para firmas de `risk-scoring`.
+- [ ] 1.13.1 Test primero: emisión y verificación de cert de 30 días con SAN `urn:shield:tenant:<t>:agent:<a>`; revocado se rechaza (certs de test generados con `crypto/x509`)
+- [ ] 1.13.2 Crear `server/internal/adapters/pki/` (CA raíz, CA emisora, cifrado con `SHIELD_MASTER_KEY`)
+- [ ] 1.13.3 Crear `shieldd pki init` y `pki init --dev`; guardar en `SHIELD_SECRETS_DIR`
+- [ ] 1.13.4 Crear `server/internal/adapters/pki/signing.go`: Ed25519 por tenant, `kid`, sobre firmado compatible con 1.5
+- [ ] 1.13.5 Test de compatibilidad: sobre firmado por el servidor verifica con `agent/internal/domain` (vía `contracts` o vector fijo en `testdata`)
+Tests: unit; vector de prueba compartido sin que agent y server se importen.
+
+### PR 1.14 NATS: cuentas por tenant y emisor de JWT (~380 líneas, depende de: 1.13)
+Meta: modo operador, cuenta por tenant y JWT de usuario con permisos por subject.
+Specs: `tenant-management` "Atribución por credencial"; `control-plane-deployment` "Bus no disponible" (base).
+- [ ] 1.14.1 Test primero (integración, NATS real): agente del tenant A no publica ni suscribe en subjects de B ni de otro agente
+- [ ] 1.14.2 Crear `server/internal/adapters/natsx/accounts.go`: alta de cuenta por tenant, cuenta `SHIELD`
+- [ ] 1.14.3 Crear emisor de JWT de usuario para nkey pública con permisos `evt.<agent>.*`, `hb.<agent>`, `rpc.*`, `cmd.<agent>`, `ctl.broadcast`
+- [ ] 1.14.4 Crear config base de NATS en `deploy/nats/nats.conf` (resolver, JetStream)
+- [ ] 1.14.5 Si el resolver en modo operador falla [NV], registrar el hallazgo y evaluar auth callout (decisión en el PR)
+Tests: `go test -tags=integration` con testcontainers NATS.
+
+### PR 1.15 Enrolamiento: tokens y endpoint (~390 líneas, depende de: 1.2, 1.12, 1.13, 1.14)
+Meta: token de un solo uso, endpoint `agent/enroll` y respuesta completa.
+Specs: `agent-enrollment` "Enrolamiento con token de un solo uso" ("exitoso", "reutilizado o vencido").
+- [ ] 1.15.1 Test primero: segundo uso del token falla; token vencido falla; host no se crea en ambos
+- [ ] 1.15.2 Crear `enrollment_tokens` repo con `UPDATE ... SET used_at` atómico y TTL 72 h (hash guardado)
+- [ ] 1.15.3 Handler `POST /api/v1/agent/enroll`: firma cert del CSR, JWT NATS, política firmada, secreto break-glass, `agents_url`, `server_ips`
+- [ ] 1.15.4 Handler web: `POST /api/v1/enrollment-tokens` (uno o lote de N en CSV)
+- [ ] 1.15.5 Test: enrolamiento concurrente con el mismo token deja un solo host
+Tests: integración Postgres + PKI.
+
+### PR 1.16 Ingest de eventos (~380 líneas, depende de: 1.10, 1.14)
+Meta: stream `EVENTS`, consumidor durable, validación y atribución por credencial.
+Specs: `tenant-management` "Evento con tenant falso"; `agent-enrollment` "Reconexión" (dedupe); `control-plane-deployment` "Caída del bus".
+- [ ] 1.16.1 Test primero: evento con `tenant_id` ajeno se rechaza o cae en el tenant del subject y queda registro; mismo `Nats-Msg-Id` no duplica
+- [ ] 1.16.2 Crear stream `EVENTS` por cuenta (archivo, `max_age` 7 d, 1 GB, ventana de duplicados 2 min) y consumidor `ingest` (ack explícito, `max_deliver` 10)
+- [ ] 1.16.3 Crear `server/internal/app/ingest.go`: valida esquema (usa `contracts/gen/go`), persiste `signals` y `decisions` en `WithTenantTx`
+- [ ] 1.16.4 Si Postgres o NATS no están, responder error transitorio y no hacer ack
+Tests: integración con NATS y Postgres reales.
+
+### PR 1.17 Heartbeat, distribución de política y `heartbeat_lost` (~340 líneas, depende de: 1.16)
+Meta: `hb.*`, `rpc.policy.get`, versión aplicada, hosts sin contacto.
+Specs: `agent-enrollment` "Heartbeat" (heartbeat perdido), "Distribución de política" (nueva versión).
+- [ ] 1.17.1 Test primero: N heartbeats perdidos marcan "sin contacto" y registran la señal; `policy_version_applied` se actualiza
+- [ ] 1.17.2 Responder `hb.<agent>` con `server_time`, `policy_version`, `killswitch_epoch`, `pending_cmds`, `server_ips`
+- [ ] 1.17.3 Responder `rpc.policy.get` con el sobre firmado de la versión vigente
+- [ ] 1.17.4 Cron del worker: marca hosts mudos y crea señal `heartbeat_lost` del lado servidor
+- [ ] 1.17.5 `server/internal/app/worker.go` esqueleto con `shieldd worker`
+Tests: integración con reloj inyectado.
+
+### PR 1.18 Incidentes (~380 líneas, depende de: 1.16)
+Meta: máquina de estados, un solo incidente abierto por host, sombra, clasificación.
+Specs: `incident-management` "Ciclo de vida" (apertura, señal adicional, incidente en sombra), "Clasificación manual".
+- [ ] 1.18.1 Test primero: estados `open, contained, resolved, false_positive`; segundo High agrega al incidente existente
+- [ ] 1.18.2 Crear `server/internal/domain/incident.go` (máquina de estados pura)
+- [ ] 1.18.3 En ingest, abrir o actualizar incidente al llegar `decision` High o Critical; marca `shadow` y "habría aislado"
+- [ ] 1.18.4 Repo `incident_events` (línea de tiempo) y handler de clasificación con nota
+- [ ] 1.18.5 Falso positivo devuelve sugerencia de allowlist
+Tests: unit de la máquina de estados; integración del flujo decision a incidente.
+
+### PR 1.19 API de hosts, incidentes, protegido y allowlist (~370 líneas, depende de: 1.18)
+Meta: REST de lectura y gestión con permisos.
+Specs: `incident-management` "Etiqueta protegido" ("Marcar activo"); `web-console` "Gestión de protegido" (rol sin permiso); `tenant-management` "Acción sin permiso".
+- [ ] 1.19.1 Test primero: `owner` marca `protegido`, `viewer` recibe 403 y no cambia nada
+- [ ] 1.19.2 Handlers `GET /hosts`, `GET /hosts/{id}`, `PUT /hosts/{id}/protected`
+- [ ] 1.19.3 Handlers `GET /incidents`, `GET /incidents/{id}` con señales, score y acción "habría"
+- [ ] 1.19.4 CRUD de `allowlist_entries` (sha256 o firmante, razón, vencimiento)
+- [ ] 1.19.5 Rechazar activar `auto_response_enabled` en E1
+Tests: integración con RLS y roles.
+
+### PR 1.20 Publicar política firmada (~340 líneas, depende de: 1.17, 1.19)
+Meta: versión N+1 firmada, `ctl.broadcast`, avance visible.
+Specs: `agent-enrollment` "Nueva versión"; `incident-management` "la etiqueta viaja por política".
+- [ ] 1.20.1 Test primero: publicar crea versión N+1 firmada y emite `ctl.broadcast` con `policy_version`
+- [ ] 1.20.2 Handler `POST /policies` (valida, firma con Ed25519 del tenant, guarda) y `GET /policies`
+- [ ] 1.20.3 Incluir `host_overrides.protected` y `allowlist` en el cuerpo de la política generada
+- [ ] 1.20.4 Rollback = nueva versión con el cuerpo anterior
+Tests: integración; el sobre verifica con el dominio del agente (vector compartido de 1.13).
+
+## 4. Pista D: sensores Windows
+
+### PR 1.21 Wrapper ETW, sesión (~380 líneas, depende de: 1.6)
+Meta: sesión en tiempo real `RansomwareShield-RT` sin CGO.
+Specs: `endpoint-detection` "Falla de un sensor" (sesión cortada), "Consumo de recursos".
+- [ ] 1.21.1 Crear `agent/internal/adapters/windows/etw/session.go` (`//go:build windows`): `StartTrace`, `EnableTraceEx2`, `OpenTrace`, `ProcessTrace` con `syscall.NewCallback`
+- [ ] 1.21.2 `FlushTimer` de 1 s, buffers acotados, cierre ordenado
+- [ ] 1.21.3 Detección de sesión caída: recrearla y emitir señal `agent_tamper`
+- [ ] 1.21.4 Test de integración (tag `integration`, runner Windows con admin): crear sesión, recibir eventos de prueba, matar la sesión y ver recreación
+- [ ] 1.21.5 Agregar al CI el job windows de integración (se dispara solo con cambios en `agent/internal/adapters/windows/**`)
+Tests: `go test -tags=integration ./internal/adapters/windows/etw/...`.
+
+### PR 1.22 ETW: parsing de Kernel-File y Kernel-Process (~380 líneas, depende de: 1.21)
+Meta: eventos crudos a estructuras tipadas. Los [NV] del design se confirman acá.
+Specs: `endpoint-detection` "Telemetría de actividad de archivos".
+- [ ] 1.22.1 Test primero con eventos grabados (bytes de muestra) para create, write, rename y delete
+- [ ] 1.22.2 Crear `etw/kernelfile.go` (GUID `{EDD08927-9CC4-4E65-B970-C2560FB5C289}`, keywords e IDs verificados en laboratorio)
+- [ ] 1.22.3 Crear `etw/kernelprocess.go` (inicio de proceso, PID, imagen)
+- [ ] 1.22.4 Documentar en comentario de PR los [NV] resueltos (GUID Kernel-Process, IDs, costo de CPU)
+Tests: parsing en tests unit con `//go:build windows`; integración real con archivo temporal.
+
+### PR 1.23 Sensor de canarios (~390 líneas, depende de: 1.6, 1.22)
+Meta: despliegue, rotación, restauración y detección con PID.
+Specs: `endpoint-detection` "Canarios" (los 3 escenarios); `risk-scoring` "Canario tocado".
+- [ ] 1.23.1 Test primero (fake): proceso no permitido modifica canario genera `canary_modified`; allowlisted no; borrado genera señal y redespliegue
+- [ ] 1.23.2 Crear `agent/internal/app/canary.go` (lógica pura: nombres `!0...`, rotación 30 días, ubicaciones)
+- [ ] 1.23.3 Crear `adapters/windows/canary/` (docx/xlsx/pdf válidos, `NOT_CONTENT_INDEXED`, Documentos, Escritorio, Imágenes, raíces, shares)
+- [ ] 1.23.4 Atribución de PID con Kernel-File; respaldo `ReadDirectoryChangesW` y verificación de hash cada 60 s
+- [ ] 1.23.5 Caso share: modificación por `System` (PID 4) emite `canary_share_remote` sin aislar el host
+- [ ] 1.23.6 Test de integración Windows: canario real escrito por un proceso de prueba, señal en < 2 s
+Tests: unit de `app/canary.go` en Linux; integración con tag.
+
+### PR 1.24 Actividad de archivos (~350 líneas, depende de: 1.6, 1.22)
+Meta: agregador por PID en ventanas de 10 s.
+Specs: `endpoint-detection` "Renombrado masivo".
+- [ ] 1.24.1 Test primero: >= 200 escrituras/renombres en >= 5 carpetas en 10 s da `mass_file_modification`; >= 50 renombres a la misma extensión nueva da `extension_change_burst`; nota en >= 5 carpetas da `ransom_note_created`
+- [ ] 1.24.2 Crear `agent/internal/app/fileactivity.go` (agregador puro, parámetros de la política)
+- [ ] 1.24.3 Conectar al pipeline (señales con proceso y volumen)
+- [ ] 1.24.4 Agregar trazas al replay (1.7): ráfaga maliciosa y sync de OneDrive benigno
+Tests: Linux, sin ETW.
+
+### PR 1.25 Procesos y señales de sabotaje (~350 líneas, depende de: 1.6, 1.22)
+Meta: detectar `vssadmin delete`, `bcdedit`, `wbadmin delete catalog`.
+Specs: `endpoint-detection` "Borrado de copias de sombra", "Parada de servicio por administración legítima" (allowlist).
+- [ ] 1.25.1 Test primero: tabla de líneas de comando (variantes, mayúsculas, rutas) a señal `shadow_copy_delete_cmd`, `bcdedit_recovery_disabled`, `backup_catalog_delete_cmd`
+- [ ] 1.25.2 Crear `agent/internal/app/cmdmatch.go` (matcher puro)
+- [ ] 1.25.3 Crear `adapters/windows/proc/` (línea de comandos con `NtQueryInformationProcess`, respaldo 4688)
+- [ ] 1.25.4 Test de integración Windows: ejecutar `vssadmin list shadows` NO dispara y un comando equivalente de laboratorio sí (el borrado real queda en el laboratorio)
+Tests: matcher en Linux; integración con tag.
+
+### PR 1.26 Sonda de copias de sombra y eventos SCM (~300 líneas, depende de: 1.6)
+Meta: `shadow_copy_count_drop` y `backup_service_stopped`.
+Specs: `endpoint-detection` "Señales de sabotaje".
+- [ ] 1.26.1 Test primero (fake): conteo 5 a 0 da señal; servicio de backup en la lista permitida detenido por mantenimiento allowlisted no da señal
+- [ ] 1.26.2 Crear `adapters/windows/vss/` (WMI `Win32_ShadowCopy` cada 30 s)
+- [ ] 1.26.3 Crear `adapters/windows/svc/events.go` (SCM 7036/7040/7045 [NV] sobre lista configurable de servicios)
+Tests: lógica en Linux; integración Windows con tag.
+
+### PR 1.27 Defender como señal (~280 líneas, depende de: 1.6)
+Meta: `EvtSubscribe` a Defender Operational.
+Specs: `endpoint-detection` "Defender como señal" ("detecta una amenaza", "Host sin Defender").
+- [ ] 1.27.1 Test primero: XML de eventos 1116/1117, 1123/1124, 5001, 5007 a `defender_detection`, `defender_cfa_block`, `defender_tamper`
+- [ ] 1.27.2 Crear `adapters/windows/evtlog/defender.go` con `EvtSubscribe`
+- [ ] 1.27.3 Si el canal no existe, reportar "Defender no disponible" y seguir
+- [ ] 1.27.4 Test de integración: host sin Defender (o canal deshabilitado) no frena el arranque
+Tests: parser en Linux con XML de muestra.
+
+### PR 1.28 Enriquecedor: hash y firmante (~330 líneas, depende de: 1.6, 1.22)
+Meta: PID a imagen, SHA-256, Authenticode, caché y timeout.
+Specs: `risk-scoring` Allowlist (hash o ruta firmada); `endpoint-detection` "Proceso allowlisted toca un canario".
+- [ ] 1.28.1 Test primero: caché por FileId + fecha; timeout de 300 ms deja "no permitido"
+- [ ] 1.28.2 Crear `agent/internal/app/enrich.go` (caché y política de timeout, puro)
+- [ ] 1.28.3 Crear `adapters/windows/proc/hash.go` y `signer.go` (`WinVerifyTrust`), salteando archivos > 100 MB para el hash de intel
+- [ ] 1.28.4 Enriquecer también los procesos ya vivos al iniciar el agente
+Tests: caché y timeout en Linux; `WinVerifyTrust` en integración Windows.
+
+## 5. Agente instalable y canal (une pistas A, B y D)
+
+### PR 1.29 Cliente de enrolamiento y claves DPAPI (~350 líneas, depende de: 1.8, 1.15)
+Meta: el agente se enrola y guarda identidad cifrada.
+Specs: `agent-enrollment` "Enrolamiento exitoso".
+- [ ] 1.29.1 Test primero: contra un servidor httptest, el cliente genera CSR, recibe respuesta, verifica la política firmada y borra el token
+- [ ] 1.29.2 Crear `agent/internal/app/enroll.go` (flujo del design §9.4)
+- [ ] 1.29.3 Crear `adapters/windows/svc/dpapi.go` (cifrado de clave TLS P-256 y seed nkey con DPAPI de máquina)
+- [ ] 1.29.4 Soportar `SERVER_URL` y `SERVER_CA_PIN` opcional
+Tests: flujo en Linux con fake de cifrado; DPAPI en integración Windows.
+
+### PR 1.30 Canal NATS del agente, outbox y heartbeat (~390 líneas, depende de: 1.8, 1.16, 1.17, 1.29)
+Meta: `wss` + mTLS + JWT, envío de outbox y heartbeat cada 15 s.
+Specs: `agent-enrollment` "Canal mTLS saliente", "Heartbeat", "Reconexión", "Reinicio sin red"; `control-plane-deployment` "Caída del bus".
+- [ ] 1.30.1 Test primero (integración, NATS real): 50 eventos encolados salen en orden y una sola vez; agente con cert revocado es rechazado
+- [ ] 1.30.2 Crear `adapters/natsx/channel.go` (conexión, reconexión, `Nats-Msg-Id` = UUID del evento)
+- [ ] 1.30.3 Heartbeat con versión de agente, de política, estado de sensores; aplicar `server_ips`
+- [ ] 1.30.4 `rpc.policy.get`: pedir, verificar, aplicar atómico y reportar versión
+- [ ] 1.30.5 Verificar [NV] `nats.go` por WebSocket a través de Caddy; si falla, documentar el fallback TCP 4222
+Tests: integración con testcontainers.
+
+### PR 1.31 Servicio Windows y tamper (~380 líneas, depende de: 1.21, 1.23 a 1.28, 1.30)
+Meta: `shield-agent` como servicio que cablea todo.
+Specs: `endpoint-detection` "Falla de un sensor", "Sin red", "Consumo de recursos".
+- [ ] 1.31.1 Crear `agent/cmd/shield-agent/main.go` (servicio SCM, subcomandos `run`, `status`)
+- [ ] 1.31.2 Crear `agent/internal/app/wire.go`: arma sensores, enriquecedor, score, decisor, outbox, canal; modo sombra forzado en E1
+- [ ] 1.31.3 Emitir `agent_tamper` ante sensor caído y reportarlo en el heartbeat
+- [ ] 1.31.4 Test de integración Windows: en sombra, ransim sintético da "habría aislado" y la red sigue normal
+- [ ] 1.31.5 Directorios `Program Files` y `ProgramData` con ACL SYSTEM y Administrators
+Tests: integración con tag; humo de arranque en CI windows.
+
+### PR 1.32 Watchdog y CLI de estado (~300 líneas, depende de: 1.31)
+Meta: dos servicios que se vigilan.
+Specs: `host-isolation` "Resistencia a manipulación" (la parte de watchdog está acá aunque la spec sea E2; el reinicio no depende de WFP).
+- [ ] 1.32.1 Test primero: el watchdog reinicia al agente caído y viceversa; heartbeat de named pipe cada 5 s
+- [ ] 1.32.2 Crear `agent/cmd/shield-watchdog/main.go` y `agent/internal/app/watch.go`
+- [ ] 1.32.3 Acciones de recuperación del SCM y DACL que niega stop a no SYSTEM
+- [ ] 1.32.4 `shield-agent status` con versión, política, estado de sensores, conexión
+Tests: integración Windows con tag.
+
+### PR 1.33 Instalador MSI y desinstalación limpia (~350 líneas, depende de: 1.31, 1.32)
+Meta: MSI con `SERVER_URL`, `ENROLL_TOKEN`, `SERVER_CA_PIN`; desinstalar limpia.
+Specs: `agent-enrollment` "Desinstalación limpia".
+- [ ] 1.33.1 Crear `agent/packaging/msi/` (WiX [NV licencia]) con propiedades y script de despliegue masivo con lote de tokens
+- [ ] 1.33.2 Desinstalación borra servicio, canarios y (en E2) filtros del proveedor propio; regla de terceros intacta
+- [ ] 1.33.3 Test de laboratorio (`lab/`): instalar, enrolar, desinstalar y verificar que no quedan servicio ni canarios
+- [ ] 1.33.4 Probar temprano contra Defender con certificado autofirmado (riesgo del proposal) y anotar exclusiones necesarias
+Tests: escenario de laboratorio; humo del build del MSI en CI windows.
+
+## 6. Deploy, docs, laboratorio
+
+### PR 1.34 Deploy con docker compose (~380 líneas, depende de: 1.9, 1.15)
+Meta: servidor completo desde `.env.example`.
+Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos", "Reinicio", "Variable obligatoria faltante", "Servicio caído".
+- [ ] 1.34.1 Crear `deploy/docker-compose.yml` y `docker-compose.dev.yml` (caddy, nats, postgres, api, ingest, worker, pg-backup) con healthchecks
+- [ ] 1.34.2 Crear `deploy/.env.example` con solo marcadores (variables del design §2)
+- [ ] 1.34.3 Crear `deploy/caddy/Caddyfile` (agents.<dom> con client auth obligatorio, app.<dom> TLS normal, redirección HTTP)
+- [ ] 1.34.4 Crear `deploy/backup/` (`pg_dump -Fc` diario, retención 14 días)
+- [ ] 1.34.5 Dockerfile de `shieldd`
+- [ ] 1.34.6 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz`
+Tests: `down` y `up` conservan datos; HTTP plano redirige.
+
+### PR 1.35 Documentación E1 en español (~300 líneas, depende de: 1.34, 1.33)
+Meta: instalación, piloto, rollback, restore.
+Specs: `control-plane-deployment` "Salud y guía en español", "Restore".
+- [ ] 1.35.1 Crear `docs/install.md` (Linux limpio a servidor sano, paso a paso)
+- [ ] 1.35.2 Crear `docs/runbooks/pilot.md` (sombra 2 a 4 semanas, calibración, métrica de FP)
+- [ ] 1.35.3 Crear `docs/runbooks/rollback.md` y `docs/runbooks/restore.md`
+- [ ] 1.35.4 Ensayo cronometrado de instalación en Linux limpio (< 30 min) y restore con tenants, hosts e incidentes
+Tests: ensayo registrado en el PR.
+
+### PR 1.36 Simulador `ransim` y laboratorio (~390 líneas, depende de: 1.31)
+Meta: reproducir ransomware seguro en la VM Hyper-V.
+Specs: `endpoint-detection` "Simulador de cifrado toca un canario", "Medición en laboratorio"; `risk-scoring` "Critical en sombra".
+- [ ] 1.36.1 Crear `tools/ransim/main.go`: exige `C:\ransim-lab.marker` y `RANSIM_LAB=1`, solo opera dentro de `C:\ransim\`
+- [ ] 1.36.2 Cifrado AES-CTR con clave conocida, `ransim restore`, renombre `.ransim`, notas por carpeta, toca canarios de prueba, perfiles lento y rápido
+- [ ] 1.36.3 Crear `lab/Invoke-LabScenario.ps1` con escenario `ransim-basic` y medición de latencia, CPU y RAM (`typeperf`)
+- [ ] 1.36.4 Test unit: rechaza rutas fuera de `C:\ransim\` y falta de marcador
+- [ ] 1.36.5 `--sabotage` solo en VM con checkpoint (documentado)
+Tests: `go test ./tools/...`; corrida de 50 en laboratorio para el p95.
+
+## 7. Pista E: web mínima
+
+### PR 1.37 Web base: auth, layout, cliente de API (~350 líneas, depende de: 1.2, 1.12)
+Meta: Next.js (App Router, TS) en español con login.
+Specs: `web-console` "Idioma"; `tenant-management` "Autenticación de usuarios".
+- [ ] 1.37.1 Crear `web/` con Next.js, cliente tipado desde `contracts/gen/ts`, mismo origen (`/api/*`)
+- [ ] 1.37.2 Pantalla de login con TOTP, `layout` y navegación en español, manejo de sesión vencida
+- [ ] 1.37.3 Config de Vitest + Testing Library, ESLint y typecheck
+- [ ] 1.37.4 Mock del OpenAPI para tests
+- [ ] 1.37.5 Test: textos en español en la pantalla de login y el layout
+Tests: `pnpm --filter web test`; CI ubuntu.
+
+### PR 1.38 Web: hosts (~380 líneas, depende de: 1.19, 1.37)
+Meta: lista, detalle, `protegido`, estado de conexión.
+Specs: `web-console` "Vista de hosts" ("Host sin contacto"), "Gestión de protegido" ("Rol sin permiso"), "Conexión en vivo perdida".
+- [ ] 1.38.1 Test primero: host "sin contacto" muestra la hora del último heartbeat; viewer no ve el control `protegido`
+- [ ] 1.38.2 Lista de hosts (score, nivel, conexión, heartbeat, modo, etiqueta)
+- [ ] 1.38.3 Detalle de host con control de `protegido` solo para `owner`
+- [ ] 1.38.4 Polling cada 5 s y banner "datos desactualizados" con reintento
+Tests: Vitest con mock del contrato.
+
+### PR 1.39 Web: incidentes y allowlist (~380 líneas, depende de: 1.38)
+Meta: lista y detalle con línea de tiempo, clasificación, allowlist, tokens.
+Specs: `web-console` "Vista de incidentes" ("Detalle en sombra"); `incident-management` "Marcar falso positivo".
+- [ ] 1.39.1 Test primero: detalle en sombra muestra señales, score y "habría aislado"
+- [ ] 1.39.2 Lista y detalle de incidentes con línea de tiempo
+- [ ] 1.39.3 Acción resolver o falso positivo con nota y oferta de allowlist
+- [ ] 1.39.4 Pantallas de allowlist y de tokens de enrolamiento (con lote CSV)
+- [ ] 1.39.5 Pantalla de política (ver versión y avance de aplicación)
+Tests: Vitest.
+
+### PR 1.40 E2E web y latencia de visualización (~250 líneas, depende de: 1.39, 1.34)
+Meta: Playwright contra compose dev; cierre de E1.
+Specs: `web-console` "Latencia de visualización" ("Evento nuevo"); `tenant-management` "Test RLS automatizado" (nivel UI).
+- [ ] 1.40.1 Configurar Playwright contra `docker compose` dev
+- [ ] 1.40.2 Test: evento publicado por NATS aparece en la lista en <= 10 s sin recargar
+- [ ] 1.40.3 Test: usuario del tenant A no ve host ni incidente del tenant B
+- [ ] 1.40.4 Test: servidor cae y la consola muestra "datos desactualizados" y se recupera
+- [ ] 1.40.5 Job de CI e2e (manual o en `main`)
+Tests: los de arriba.
+
+Hito: con 1.40 cerrado, Entrega 1 se pilotea en sombra (ver `docs/runbooks/pilot.md`).
+
+---
+
+# PARTE 2: ENTREGA 2 (responder)
+
+Todo detrás de flags apagados: `tenants.mode=shadow`, `auto_response_enabled=false`, `FEED_ENABLED=false`, `LLM_ENABLED=false`. El pasaje a enforce es por tenant después de 2 a 4 semanas de sombra.
+
+## 8. Agente: respuesta
+
+### PR 2.1 WFP etapa 1: corte de SMB saliente (~380 líneas, depende de: 1.31)
+Meta: `Isolator.CutSMB` con proveedor, sublayer y F1 persistentes.
+Specs: `host-isolation` "Contención parcial" ("Corte inmediato").
+- [ ] 2.1.1 Test primero (integración Windows, sesión DINÁMICA y GUID de test): F1 bloquea 445/139 y deja el resto de la red
+- [ ] 2.1.2 Crear `adapters/windows/wfp/provider.go` con `github.com/tailscale/wf` fijado (proveedor y sublayer con GUID fijo, persistente)
+- [ ] 2.1.3 Crear `wfp/stage1.go` con F1 (ALE_AUTH_CONNECT v4/v6, TCP 445/139, peso 10)
+- [ ] 2.1.4 Reset de sesiones TCP 445/139 IPv4 con `SetTcpEntry` [NV]
+- [ ] 2.1.5 Estado local `none -> smb_cut` en bbolt
+Tests: `go test -tags=integration ./internal/adapters/windows/wfp/...`.
+
+### PR 2.2 WFP etapa 2: aislamiento total (~390 líneas, depende de: 2.1)
+Meta: F2 a F6 con permit al servidor.
+Specs: `host-isolation` "Aislamiento persistente con canal de consola"; `agent-enrollment` base.
+- [ ] 2.2.1 Test primero (integración): tras aislar, solo `server_ips:443` desde el app-id del agente, loopback y DHCP pasan
+- [ ] 2.2.2 Crear `wfp/stage2.go` con F2 block-all (peso 1) y permits F3 a F6 (peso 15)
+- [ ] 2.2.3 Refresco de `server_ips` en cada heartbeat (unión de lo informado y DNS propio) guardado en bbolt
+- [ ] 2.2.4 Etapas independientes: si la 2 falla, la 1 queda
+- [ ] 2.2.5 Resolver [NV] "permit duro", reautorización de flujos existentes
+Tests: integración con tag.
+
+### PR 2.3 Persistencia y reconciliación (~320 líneas, depende de: 2.2)
+Meta: el aislamiento sobrevive a kill y reinicio; falla cerrada.
+Specs: `host-isolation` "Kill del agente", "Reinicio del host".
+- [ ] 2.3.1 Test primero: estado aislado + faltan filtros los reaplica y emite `agent_tamper`; filtros sin estado quedan y reportan "aislado huérfano"
+- [ ] 2.3.2 Crear `wfp/reconcile.go` y llamarlo al iniciar
+- [ ] 2.3.3 Filtros con flag persistente + copia boot-time [NV semántica]
+- [ ] 2.3.4 Test de laboratorio: reinicio de la VM con checkpoint y kill del agente, el canal sigue abierto
+Tests: integración y laboratorio.
+
+### PR 2.4 Ejecutor: matar árbol y wiring de acciones (~350 líneas, depende de: 1.4, 2.2)
+Meta: `Decide` a acciones reales, solo con `enforce` y `auto_enabled`.
+Specs: `host-isolation` "Auto-aislamiento apagado por defecto" (ambos escenarios), "Contención parcial", "Tiempo de aislamiento".
+- [ ] 2.4.1 Test primero (fake): protegido hace kill + SMB y espera aprobación; no protegido hace kill + SMB + aislamiento total; sombra no hace nada
+- [ ] 2.4.2 Crear `adapters/windows/proc/kill.go` (`KillTree`; nunca System, smss, csrss, wininit, services, lsass, winlogon; sin atribución no mata)
+- [ ] 2.4.3 Crear `agent/internal/app/executor.go` que corre las acciones y publica `evt.<agent>.response`
+- [ ] 2.4.4 Medir latencia hasta aislamiento en laboratorio (meta p95 <= 5 s, también sin servidor)
+Tests: unit del ejecutor con fakes; integración del kill.
+
+### PR 2.5 Comandos firmados en el agente (~350 líneas, depende de: 1.30, 2.3)
+Meta: `rpc.cmd.pending`, verificación y `release`.
+Specs: `host-isolation` "Liberación firmada y break-glass" ("Orden repetida").
+- [ ] 2.5.1 Test primero: orden inválida, vencida (10 min), repetida, de otro host o de otro tenant se rechaza y audita
+- [ ] 2.5.2 Crear `agent/internal/app/commands.go` (verifica con 1.5, aplica `isolate` o `release`)
+- [ ] 2.5.3 `Isolator.Release` borra todos los filtros del proveedor propio y vuelve a `none`
+- [ ] 2.5.4 Evento `evt.<agent>.audit` por cada comando rechazado
+- [ ] 2.5.5 Reaccionar a `cmd.<agent>` (nudge) y a `pending_cmds` del heartbeat
+Tests: unit; integración con NATS.
+
+### PR 2.6 Servidor: comandos, aprobaciones y auditoría inmutable (~390 líneas, depende de: 1.18, 1.13)
+Meta: tablas y repositorios, `audit_log` encadenado.
+Specs: `incident-management` "Auditoría inmutable" ("Intento de borrar auditoría").
+- [ ] 2.6.1 Test primero (integración): UPDATE o DELETE sobre `audit_log` falla para `shield_app` y queda registrado el intento
+- [ ] 2.6.2 Migración `0004_e2_schema.sql`: `commands`, `approvals`, `approval_challenges`, `audit_log` (`prev_hash`, `hash`), `killswitches`, `mobile_devices`, `reports`, `intel_bundles` con RLS donde corresponda
+- [ ] 2.6.3 `REVOKE UPDATE, DELETE` + trigger que rechaza ambos
+- [ ] 2.6.4 Repo `server/internal/adapters/postgres/audit.go` con cadena de hash y verificación
+- [ ] 2.6.5 Auditar cambios de estado de incidentes y etiqueta `protegido` (retrofit de 1.18 y 1.19)
+Tests: integración; el test de RLS de 1.11 sigue verde con tablas nuevas.
+
+### PR 2.7 Break-glass offline (~380 líneas, depende de: 2.3, 2.6)
+Meta: código HMAC ligado a `host_id + isolation_id`.
+Specs: `host-isolation` "Break-glass offline".
+- [ ] 2.7.1 Test primero: código válido libera, inválido o de otro aislamiento no; uso queda auditado y se sube al reconectar
+- [ ] 2.7.2 Crear `shield-agent breakglass` (challenge corto, HMAC-SHA256 truncado a 10 dígitos, secreto con DPAPI)
+- [ ] 2.7.3 Servidor: endpoint web que calcula el código (rol `owner`/`approver` + TOTP) y lo audita
+- [ ] 2.7.4 Crear `docs/runbooks/break-glass.md` (incluye remoción manual de filtros y el límite SYSTEM)
+- [ ] 2.7.5 Test de laboratorio: host aislado sin red se libera en el momento
+Tests: unit del HMAC; laboratorio.
+
+### PR 2.8 Kill switch en el servidor (~350 líneas, depende de: 2.6)
+Meta: epoch firmado, broadcast, confirmación y alerta a los 60 s.
+Specs: `host-isolation` "Kill switch" (en servidor); `web-console` "Kill switch activado".
+- [ ] 2.8.1 Test primero: activar sube `killswitch_epoch`, publica `ctl.broadcast` firmado en cuentas afectadas (global = todas) y audita
+- [ ] 2.8.2 Handlers `POST /killswitch` con scope global, tenant u host (re-auth TOTP, `platform_admin` para global)
+- [ ] 2.8.3 Heartbeat devuelve epoch nuevo; marca confirmados y alerta a los que no confirman en 60 s
+- [ ] 2.8.4 Permitir `auto_response_enabled` por tenant (quita el rechazo de 1.19.5) con advertencia si no hay contacto secundario
+Tests: integración con NATS y Postgres.
+
+### PR 2.9 Kill switch en el agente (~250 líneas, depende de: 2.5, 2.8)
+Meta: modo efectivo a sombra en <= 60 s sin liberar hosts.
+Specs: `host-isolation` "Kill switch con host aislado", "Agente sin conexión durante el kill switch".
+- [ ] 2.9.1 Test primero: epoch nuevo da modo efectivo sombra; filtros WFP siguen; comando manual firmado sigue ejecutándose
+- [ ] 2.9.2 Procesar `ctl.broadcast` y `killswitch_epoch` del heartbeat (verificar sobre firmado)
+- [ ] 2.9.3 Agente offline aplica el epoch al reconectar
+- [ ] 2.9.4 Test de laboratorio: apply en <= 60 s
+Tests: unit y laboratorio.
+
+## 9. Aprobación humana
+
+### PR 2.10 Dispositivos y challenge (~390 líneas, depende de: 2.6, 1.12)
+Meta: registro de dispositivo P-256 y challenge de un solo uso.
+Specs: `mobile-approval` "Registro y revocación de dispositivos" ("Teléfono perdido"), "Challenge firmado" (emisión).
+- [ ] 2.10.1 Test primero: dispositivo revocado no puede pedir challenge; nonce de 32 bytes con TTL 120 s
+- [ ] 2.10.2 Handlers de registro, listado y revocación de dispositivos (solo `owner`/`approver`)
+- [ ] 2.10.3 Crear `server/internal/domain/approval.go` (estados pendiente, aprobado, denegado, vencido; payload canónico `shield-approval-v1\n...`)
+- [ ] 2.10.4 Handler `POST /approvals/{id}/challenge`
+Tests: unit del dominio; integración.
+
+### PR 2.11 Decisión de aprobación y entrega de la orden (~380 líneas, depende de: 2.10, 2.5)
+Meta: verificar ECDSA P-256, consumir nonce atómico y emitir `isolate` firmado.
+Specs: `mobile-approval` "Aprobación válida", "Challenge repetido", "Challenge vencido", "Aprobado sin conexión"; `incident-management` "Critical en protegido".
+- [ ] 2.11.1 Test primero: firma válida emite comando; nonce repetido, vencido, otro incidente, otro tenant o dispositivo no registrado se rechaza y audita
+- [ ] 2.11.2 Handler `POST /approvals/{id}/decision` (verifica firma, rol, tenant, TTL; `UPDATE` atómico del nonce)
+- [ ] 2.11.3 Insertar comando `isolate` firmado (Ed25519) y publicar nudge `cmd.<agent>`
+- [ ] 2.11.4 Estado "pendiente de entrega" si el agente está offline, entrega al reconectar dentro de la vigencia
+- [ ] 2.11.5 Rechazo crea falso positivo y sugerencia de allowlist
+Tests: integración, incluido replay de la misma firma.
+
+### PR 2.12 Adaptadores de push FCM y APNs (~350 líneas, depende de: 2.10)
+Meta: push directo con payload genérico.
+Specs: `mobile-approval` "Push de solicitud de aprobación".
+- [ ] 2.12.1 Test primero (servidores falsos): el payload solo trae `approval_id` y texto genérico
+- [ ] 2.12.2 Crear `server/internal/adapters/push/fcm.go` (HTTP v1) y `apns.go` (.p8)
+- [ ] 2.12.3 Variables `PUSH_*` en `deploy/.env.example`
+- [ ] 2.12.4 Cifrar `push_token_enc` en reposo
+Tests: unit contra servidores falsos.
+
+### PR 2.13 Worker de aprobaciones: escalamiento y fallas (~380 líneas, depende de: 2.11, 2.12)
+Meta: `jobs.push`, poll de escalamientos, contactos primario y secundario.
+Specs: `mobile-approval` "Escalamiento sin timeout destructivo" (los 2 escenarios), "Fallas de entrega"; `tenant-management` "Sin contacto secundario".
+- [ ] 2.13.1 Test primero: a los N min se notifica al secundario y el host no se aísla; push rechazado muestra "push no entregado" y el escalamiento sigue
+- [ ] 2.13.2 Crear `server/internal/app/escalation.go` (poll cada 10 s con función `SECURITY DEFINER`)
+- [ ] 2.13.3 Contactos primario y secundario por tenant (migración y handlers)
+- [ ] 2.13.4 Estado "sin respuesta" con repetición de alerta cada N min
+- [ ] 2.13.5 Jobs `JOBS` en la cuenta `SHIELD` (work-queue `jobs.push`)
+Tests: integración con reloj acelerado.
+
+### PR 2.14 Mobile: login, TOTP y registro de dispositivo (~380 líneas, depende de: 1.2, 2.10)
+Meta: Expo dev build que firma P-256 con biometría.
+Specs: `mobile-approval` "Registro de dispositivos"; abre decisión [NV] de librería.
+- [ ] 2.14.1 Decidir librería de firma en hardware (por ejemplo `react-native-biometrics`) y fallback `expo-secure-store`; anotar la decisión en el PR [NV]
+- [ ] 2.14.2 Crear `mobile/` Expo (dev build, TS) con login + TOTP y cliente tipado
+- [ ] 2.14.3 Registro del dispositivo (par P-256, token push nativo con `getDevicePushTokenAsync`)
+- [ ] 2.14.4 Jest (`jest-expo`) con firma fake
+Tests: `pnpm --filter mobile test`.
+
+### PR 2.15 Mobile: pantalla de aprobación (~350 líneas, depende de: 2.14, 2.11)
+Meta: ver el detalle, firmar el payload canónico y enviar.
+Specs: `mobile-approval` "Aprobación válida", "Biometría fallida", "Challenge vencido".
+- [ ] 2.15.1 Test primero (Jest): payload canónico idéntico al del servidor (vector compartido); biometría fallida no firma y la solicitud sigue pendiente
+- [ ] 2.15.2 Pantalla de detalle (host, si es `protegido`, impacto) y botones aprobar o denegar; nada se aprueba desde la notificación
+- [ ] 2.15.3 Manejo de challenge vencido ("vencido", se escala)
+- [ ] 2.15.4 Prueba manual en dispositivo real (biometría)
+Tests: Jest; manual en hardware.
+
+### PR 2.16 Web E2: auditoría, liberar y aprobaciones (~380 líneas, depende de: 1.39, 2.6, 2.11)
+Meta: controles de respuesta en la consola.
+Specs: `web-console` "Liberar host"; `incident-management` "Aprobación vence" (vista); `incident-reporting` "Consulta posterior".
+- [ ] 2.16.1 Test primero: liberar pide TOTP y emite orden firmada; se audita
+- [ ] 2.16.2 Vista de auditoría (solo lectura) con verificación de la cadena de hashes
+- [ ] 2.16.3 Botón liberar host con re-auth TOTP y estado de entrega
+- [ ] 2.16.4 Estados de aprobación en el incidente (pendiente, aprobado, denegado, vencido, sin respuesta, "push no entregado")
+Tests: Vitest.
+
+### PR 2.17 Web E2: kill switch, dispositivos y contactos (~340 líneas, depende de: 2.8, 2.13, 2.16)
+Meta: operar kill switch y administrar dispositivos y contactos.
+Specs: `web-console` "Kill switch activado"; `mobile-approval` "Registro y revocación".
+- [ ] 2.17.1 Test primero: tras activar, muestra qué hosts volvieron a sombra y cuáles siguen pendientes
+- [ ] 2.17.2 Pantalla de kill switch (global, tenant, host) con TOTP
+- [ ] 2.17.3 Pantallas de dispositivos (revocar) y de contactos primario y secundario
+- [ ] 2.17.4 Advertencia al activar auto-aislamiento sin secundario
+Tests: Vitest; e2e Playwright de kill switch.
+
+## 10. Reporte, feed y cierre
+
+### PR 2.18 Reporte por plantilla (~350 líneas, depende de: 2.11, 1.18)
+Meta: Markdown + JSON en <= 60 s, sin LLM.
+Specs: `incident-reporting` "Reporte base por plantilla", "Reporte ante contención parcial", "Persistencia y auditoría del reporte".
+- [ ] 2.18.1 Test primero: reporte con todos los campos; en protegido dice "pendiente de aprobación" y no "aislado"; `LLM_ENABLED=false` lo genera igual
+- [ ] 2.18.2 Crear `server/internal/app/report.go` con `text/template` (host, horarios, curva, señales, acciones, estado, checklist)
+- [ ] 2.18.3 Job `jobs.report` al pasar a `contained` o Critical; guardar en `reports` y auditar envío
+- [ ] 2.18.4 Envío a los contactos del tenant (canal de notificación definido en 2.12/2.13) y vista en el incidente
+- [ ] 2.18.5 Test de integración que mide <= 60 s
+Tests: integración del worker.
+
+### PR 2.19 Narrativa Claude opcional (~380 líneas, depende de: 2.18)
+Meta: narrativa asíncrona, opt-in, sin tools.
+Specs: `incident-reporting` "Narrativa LLM opt-in", "Falla del LLM no bloquea el reporte".
+- [ ] 2.19.1 Test primero: sin opt-in no sale ninguna solicitud; con opt-in el pedido solo contiene la lista blanca de campos (rutas reducidas a extensión y profundidad, strings <= 200 caracteres, dentro de `<untrusted_data>`)
+- [ ] 2.19.2 Crear `server/internal/adapters/claude/` con `anthropic-sdk-go`, `CLAUDE_MODEL`, JSON Schema `{summary, timeline[], next_steps[], caveats}` con `additionalProperties:false`
+- [ ] 2.19.3 Validar largos y revisar `stop_reason` antes de leer; timeout 60 s y 1 reintento
+- [ ] 2.19.4 Render escapado con etiqueta "Generado por IA"; los hechos duros los pone la plantilla
+- [ ] 2.19.5 Test: LLM caído deja reporte base y registra la falla
+Tests: unit con servidor falso del proveedor.
+
+### PR 2.20 Feed: descarga y bundle firmado (~400 líneas, depende de: 2.6, 1.17)
+Meta: pull diario de abuse.ch y bundles versionados.
+Specs: `threat-intel-feed` "Descarga diaria", "Falla del feed", "Feed inválido".
+- [ ] 2.20.1 Test primero: descarga exitosa registra versión y cantidad; fallo conserva versión y audita; feed vacío o corrupto se rechaza
+- [ ] 2.20.2 Crear `server/internal/adapters/abusech/` (export `recent.csv` con `Auth-Key`, backfill semanal por `get_siginfo`) [NV columnas y tag]
+- [ ] 2.20.3 Crear `server/internal/app/feed.go`: SHA-256 deduplicados, TTL 180 días, tope 200.000, 3 reintentos con backoff de 1 h
+- [ ] 2.20.4 Bundle base semanal + deltas diarios firmados con la clave de plataforma
+- [ ] 2.20.5 Aviso "feed desactualizado" a las 72 h; todo detrás de `FEED_ENABLED`
+- [ ] 2.20.6 Registrar el riesgo de licencia abierto (design §17) en el PR
+Tests: unit con servidor falso; integración del cron.
+
+### PR 2.21 Feed: distribución a los agentes (~280 líneas, depende de: 2.20, 1.30)
+Meta: `GET agents.<dom>/v1/intel?have=<versión>` con mTLS.
+Specs: `threat-intel-feed` "Distribución versionada" (ambos escenarios).
+- [ ] 2.21.1 Test primero: agente con versión vieja recibe delta; desconectado al publicarse recibe la vigente
+- [ ] 2.21.2 Handler `GET /v1/intel` (mTLS, solo lectura del `intel_bundles` global)
+- [ ] 2.21.3 Cliente en el agente: pide, verifica firma de plataforma, guarda, reporta versión aplicada en el heartbeat
+- [ ] 2.21.4 Firma inválida se rechaza y se avisa
+Tests: integración.
+
+### PR 2.22 Feed: coincidencia de hash en el agente (~300 líneas, depende de: 2.21, 1.28)
+Meta: señal `intel_hash_match` evaluada localmente.
+Specs: `threat-intel-feed` "Coincidencia de hash como señal" (ambos escenarios).
+- [ ] 2.22.1 Test primero: hash del feed suma señal (77, High) y sola no llega a Critical; con comportamiento sí; hash allowlisted no suma
+- [ ] 2.22.2 Set en memoria del último bundle válido
+- [ ] 2.22.3 Hash de cada imagen nueva con caché, salteando archivos > 100 MB
+- [ ] 2.22.4 Test de laboratorio: bundle de prueba firmado y cron acelerado llega a los agentes en <= 24 h
+Tests: unit del score y laboratorio.
+
+### PR 2.23 Bloqueo de SMB entrante por IP (~260 líneas, depende de: 2.2, 1.23)
+Meta: atribución remota desde `canary_share_remote`.
+Specs: `host-isolation` "Contención parcial"; design §10 fila "Bloqueo SMB entrante de una IP".
+- [ ] 2.23.1 Test primero: share tocado por `System` bloquea SMB entrante solo desde la IP atribuida; el file server no se aísla
+- [ ] 2.23.2 Atribución de IP cliente con log `Microsoft-Windows-SMBServer` [NV]
+- [ ] 2.23.3 Filtro WFP de recepción para esa IP (liberable con `release` firmado)
+- [ ] 2.23.4 Servidor pasa la atribución al host origen si está enrolado
+Tests: integración y laboratorio.
+
+### PR 2.24 Laboratorio E2, runbooks y criterios de cierre (~300 líneas, depende de: 2.4, 2.7, 2.9, 2.18, 2.22)
+Meta: validar todos los criterios de éxito de E2.
+Specs: `host-isolation` "Sin servidor"; criterios de éxito del proposal.
+- [ ] 2.24.1 Escenarios de `lab/` : aislamiento <= 5 s p95 con y sin servidor, sobrevive a reinicio y kill, SMB abierto se corta en <= 1 s
+- [ ] 2.24.2 Medir CPU < 2 % y RAM < 150 MB con y sin respuesta
+- [ ] 2.24.3 Actualizar `docs/runbooks/rollback.md` con enforce, kill switch y desinstalación de filtros
+- [ ] 2.24.4 Guía de paso a enforce por tenant (criterio de FP cumplido, hosts no críticos primero)
+- [ ] 2.24.5 Test de reporte base <= 60 s tras aislar en laboratorio
+Tests: corridas registradas en el PR.
+
+---
+
+## Mapa de dependencias (resumen)
+
+| Slice | Depende de |
+|-------|-----------|
+| 1.1 | nada |
+| 1.2, 1.3, 1.9 | 1.1 |
+| 1.4, 1.5 | 1.3 |
+| 1.6 | 1.4, 1.5 |
+| 1.7, 1.8 | 1.6 |
+| 1.10 a 1.11 | 1.9, 1.10 |
+| 1.12 | 1.11 |
+| 1.13 | 1.9 |
+| 1.14 | 1.13 |
+| 1.15 | 1.2, 1.12, 1.13, 1.14 |
+| 1.16 | 1.10, 1.14 |
+| 1.17, 1.18 | 1.16 |
+| 1.19 | 1.18 |
+| 1.20 | 1.17, 1.19 |
+| 1.21 | 1.6 |
+| 1.22 | 1.21 |
+| 1.23, 1.24, 1.25, 1.28 | 1.6 y 1.22 |
+| 1.26, 1.27 | 1.6 |
+| 1.29 | 1.8, 1.15 |
+| 1.30 | 1.8, 1.16, 1.17, 1.29 |
+| 1.31 | 1.21, 1.23 a 1.28, 1.30 |
+| 1.32, 1.36 | 1.31 |
+| 1.33 | 1.31, 1.32 |
+| 1.34 | 1.9, 1.15 |
+| 1.35 | 1.33, 1.34 |
+| 1.37 | 1.2, 1.12 |
+| 1.38 | 1.19, 1.37 |
+| 1.39 | 1.38 |
+| 1.40 | 1.34, 1.39 |
+| E2 | ver cada slice |
+
+## Riesgos de la cadena
+
+| Riesgo | Efecto | Mitigación |
+|--------|--------|-----------|
+| 64 PRs en cadena con muchas pistas | Cuello de botella de revisión y rebases | `stacked-to-main` con PR tracker en borrador y pistas A, B, D, E en paralelo |
+| 1.2 depende de generadores [NV licencias] y del tamaño del generado | Puede pasar de 400 líneas | `linguist-generated`; si el lead no lo acepta, subir a `size:exception` solo para ese PR |
+| Hallazgos [NV] (ETW, WFP, NATS por wss) | Pueden cambiar el diseño de 1.14, 1.22, 2.1 a 2.3 | Cada PR lleva su tarea de resolución y, si rompe el diseño, vuelve a `sdd-design` |
+| Retrofit de auditoría (2.6.5) toca 1.18 y 1.19 | Cambios en código ya mergeado | Slice 2.6 propio, tests de 1.18 y 1.19 deben seguir verdes |
+| Tamaño real de ETW (600 a 900 líneas) | 1.21 y 1.22 podrían exceder | Ya están cortados en dos; si hace falta, se parte `kernelprocess.go` a un tercero |
