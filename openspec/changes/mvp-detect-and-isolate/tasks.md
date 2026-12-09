@@ -214,10 +214,10 @@ Tests: unit con `t.TempDir()` y `os.Chmod` (chequeo de permisos con `//go:build 
 ### PR 1.10 Migraciones E1 restantes y RLS forzada (~330 líneas SQL, depende de: 1.9)
 Meta: todo el esquema E1 con RLS forzada.
 Specs: `tenant-management` "Aislamiento de datos por RLS".
-- [ ] 1.10.1 Crear `server/migrations/0002_e1_schema.sql`: `enrollment_tokens`, `policies`, `allowlist_entries`, `signals` y `decisions` particionadas por mes, `incidents`, `incident_events`
-- [ ] 1.10.2 Crear `0003_rls.sql`: `ENABLE` y `FORCE ROW LEVEL SECURITY` + política `tenant_isolation` con `NULLIF(current_setting('app.tenant_id', true), '')` en cada tabla con `tenant_id`
-- [ ] 1.10.3 Función `SECURITY DEFINER` que devuelve solo `(tenant_id, id)` pendientes para jobs entre tenants
-- [ ] 1.10.4 `shield_app` sin `BYPASSRLS`
+- [x] 1.10.1 Crear `server/migrations/0002_e1_schema.sql`: `enrollment_tokens`, `policies`, `allowlist_entries`, `signals` y `decisions` particionadas por mes, `incidents`, `incident_events`
+- [x] 1.10.2 Crear `0003_rls.sql`: `ENABLE` y `FORCE ROW LEVEL SECURITY` + política `tenant_isolation` con `NULLIF(current_setting('app.tenant_id', true), '')` en cada tabla con `tenant_id`
+- [x] 1.10.3 Función `SECURITY DEFINER` que devuelve solo `(tenant_id, id)` pendientes para jobs entre tenants
+- [x] 1.10.4 `shield_app` sin `BYPASSRLS`
 Tests: se cubren en 1.11.
 
 ### PR 1.11 Helper de tenant en transacción y suite RLS (~300 líneas, depende de: 1.10)
