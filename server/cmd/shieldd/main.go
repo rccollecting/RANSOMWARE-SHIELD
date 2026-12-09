@@ -33,7 +33,9 @@ func run(args []string, getenv func(string) string) error {
 	}
 	switch args[0] {
 	case "api", "migrate", "tenant", "user":
-	case "ingest", "worker", "pki":
+	case "pki":
+		return pkiCommand(args[1:], getenv)
+	case "ingest", "worker":
 		return fmt.Errorf("subcommand %q is not implemented yet", args[0])
 	default:
 		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|tenant|user)", args[0])

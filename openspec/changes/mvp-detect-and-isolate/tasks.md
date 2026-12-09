@@ -284,11 +284,11 @@ Nota: Limitador por IP en memoria y por proceso; pasar a compartido si hay más 
 ### PR 1.13 PKI y firmas por tenant (~380 líneas, depende de: 1.9, 1.9b)
 Meta: CA, certs de agente, claves Ed25519 de tenant cifradas en reposo.
 Specs: `agent-enrollment` "Canal mTLS saliente" (certificado revocado); soporte para firmas de `risk-scoring`.
-- [ ] 1.13.1 Test primero: emisión y verificación de cert de 30 días con SAN `urn:shield:tenant:<t>:agent:<a>`; revocado se rechaza (certs de test generados con `crypto/x509`)
-- [ ] 1.13.2 Crear `server/internal/adapters/pki/` (CA raíz, CA emisora, cifrado con la master key de 1.9b)
-- [ ] 1.13.3 Crear `shieldd pki init` y `pki init --dev`; guardar en `SHIELD_SECRETS_DIR`
-- [ ] 1.13.4 Crear `server/internal/adapters/pki/signing.go`: Ed25519 por tenant, `kid`, sobre `{payload, sigs[]}` compatible con 1.5 (una firma en el MVP)
-- [ ] 1.13.5 Test de compatibilidad: sobre firmado por el servidor verifica con `agent/internal/domain` (vía `contracts` o vector fijo en `testdata`)
+- [x] 1.13.1 Test primero: emisión y verificación de cert de 30 días con SAN `urn:shield:tenant:<t>:agent:<a>`; revocado se rechaza (certs de test generados con `crypto/x509`)
+- [x] 1.13.2 Crear `server/internal/adapters/pki/` (CA raíz, CA emisora, cifrado con la master key de 1.9b)
+- [x] 1.13.3 Crear `shieldd pki init` y `pki init --dev`; guardar en `SHIELD_SECRETS_DIR`
+- [x] 1.13.4 Crear `server/internal/adapters/pki/signing.go`: Ed25519 por tenant, `kid`, sobre `{payload, sigs[]}` compatible con 1.5 (una firma en el MVP)
+- [x] 1.13.5 Test de compatibilidad: sobre firmado por el servidor verifica con `agent/internal/domain` (vía `contracts` o vector fijo en `testdata`)
 Tests: unit; vector de prueba compartido sin que agent y server se importen.
 
 ### PR 1.13b Rotación de la master key y CA raíz fuera de línea (~350 líneas, depende de: 1.13, 1.12)

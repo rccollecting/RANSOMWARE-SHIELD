@@ -1,0 +1,16 @@
+{
+  "tenant_id": "t-1",
+  "agent_id": "a-1",
+  "kid": "k-6984be1eb0c41bb3",
+  "public_key": "UWLJjoFXJgCzIdiVTCdJ+bBzW4A0PGbxwY0ATpi42gI=",
+  "verify_at": "2026-12-01T10:01:00Z",
+  "envelope": {
+    "payload": "eyJraW5kIjoicG9saWN5IiwidGVuYW50X2lkIjoidC0xIiwidGFyZ2V0IjoiKiIsInNlcSI6NywiaXNzdWVkX2F0IjoiMjAyNi0xMi0wMVQxMDowMDowMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0xMi0wMVQxMDoxMDowMFoiLCJib2R5Ijp7Im1vZGUiOiJzaGFkb3cifX0=",
+    "sigs": [
+      {
+        "kid": "k-6984be1eb0c41bb3",
+        "sig": "v8gVd4BedwGFaHRt7TvdnBnijYor/Glw3KaSSSSbvBMONRa5XJE6Xif11pgwTt4fYYbNNKSTs5xhvCTq99ywDQ=="
+      }
+    ]
+  }
+}
