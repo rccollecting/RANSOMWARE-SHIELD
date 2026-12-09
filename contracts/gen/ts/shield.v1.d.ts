@@ -374,11 +374,25 @@ export interface components {
             agent_id: string;
             /** @description PEM */
             cert: string;
+            /** @description PEM chain that issued cert */
+            ca_chain: string;
             nats_jwt?: string;
             agents_url: string;
             server_ips?: string[];
-            /** Format: byte */
+            /**
+             * Format: byte
+             * @description Ed25519 public key of the tenant
+             */
             tenant_pubkey: string;
+            tenant_id: string;
+            /** @description Key id of tenant_pubkey in envelope signatures */
+            tenant_kid: string;
+            policy: components["schemas"]["SignedEnvelope"];
+            /**
+             * Format: byte
+             * @description Per-host break-glass secret
+             */
+            breakglass_secret: string;
         };
         LoginRequest: {
             email: string;
@@ -471,6 +485,9 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     login: {

@@ -273,11 +273,26 @@ type EnrollResponse struct {
 	AgentId   string `json:"agent_id"`
 	AgentsUrl string `json:"agents_url"`
 
+	// BreakglassSecret Per-host break-glass secret
+	BreakglassSecret []byte `json:"breakglass_secret"`
+
+	// CaChain PEM chain that issued cert
+	CaChain string `json:"ca_chain"`
+
 	// Cert PEM
-	Cert         string    `json:"cert"`
-	NatsJwt      *string   `json:"nats_jwt,omitempty"`
-	ServerIps    *[]string `json:"server_ips,omitempty"`
-	TenantPubkey []byte    `json:"tenant_pubkey"`
+	Cert    string  `json:"cert"`
+	NatsJwt *string `json:"nats_jwt,omitempty"`
+
+	// Policy Signed bytes are the exact base64-decoded payload, so no JSON canonicalization is needed. sigs is a list (forward compatible with multi-party signing).
+	Policy    SignedEnvelope `json:"policy"`
+	ServerIps *[]string      `json:"server_ips,omitempty"`
+	TenantId  string         `json:"tenant_id"`
+
+	// TenantKid Key id of tenant_pubkey in envelope signatures
+	TenantKid string `json:"tenant_kid"`
+
+	// TenantPubkey Ed25519 public key of the tenant
+	TenantPubkey []byte `json:"tenant_pubkey"`
 }
 
 // EnrollmentToken defines model for EnrollmentToken.

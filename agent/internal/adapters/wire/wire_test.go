@@ -243,3 +243,34 @@ func TestAuditEntryRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// The enroll response carries the signed policy as the contract envelope. The
+// agent re-marshals it for domain.ApplyPolicy, so the domain envelope must
+// read what the contract type writes, byte for byte.
+func TestEnrollResponseCarriesDomainEnvelope(t *testing.T) {
+	t.Parallel()
+	env := domain.Envelope{Payload: []byte(`{"kind":"policy"}`), Sigs: []domain.Signature{{Kid: "k1", Sig: []byte{9, 8}}}}
+	envJSON, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"agent_id":"a1","cert":"C","ca_chain":"CA","agents_url":"wss://x","tenant_pubkey":"AQID",` +
+		`"tenant_id":"t1","tenant_kid":"k1","breakglass_secret":"BAUG","policy":` + string(envJSON) + `}`)
+	var gen contracts.EnrollResponse
+	strictDecode(t, raw, &gen)
+	if gen.TenantId != "t1" || gen.TenantKid != "k1" || gen.CaChain != "CA" ||
+		!bytes.Equal(gen.BreakglassSecret, []byte{4, 5, 6}) || !bytes.Equal(gen.TenantPubkey, []byte{1, 2, 3}) {
+		t.Fatalf("enroll fields lost: %+v", gen)
+	}
+	back, err := json.Marshal(gen.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got domain.Envelope
+	if err := json.Unmarshal(back, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, env) {
+		t.Fatalf("policy envelope changed: %+v", got)
+	}
+}

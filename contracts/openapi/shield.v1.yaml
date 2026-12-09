@@ -31,6 +31,9 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /auth/login:
     post:
       tags: [console]
@@ -442,16 +445,21 @@ components:
         hostname: { type: string }
     EnrollResponse:
       type: object
-      required: [agent_id, cert, agents_url, tenant_pubkey]
+      required: [agent_id, cert, ca_chain, agents_url, tenant_pubkey, tenant_id, tenant_kid, policy, breakglass_secret]
       properties:
         agent_id: { type: string }
         cert: { type: string, description: PEM }
+        ca_chain: { type: string, description: PEM chain that issued cert }
         nats_jwt: { type: string }
         agents_url: { type: string }
         server_ips:
           type: array
           items: { type: string }
-        tenant_pubkey: { type: string, format: byte }
+        tenant_pubkey: { type: string, format: byte, description: Ed25519 public key of the tenant }
+        tenant_id: { type: string }
+        tenant_kid: { type: string, description: Key id of tenant_pubkey in envelope signatures }
+        policy: { $ref: '#/components/schemas/SignedEnvelope' }
+        breakglass_secret: { type: string, format: byte, description: Per-host break-glass secret, delivered once }
     LoginRequest:
       type: object
       required: [email, password, totp]
