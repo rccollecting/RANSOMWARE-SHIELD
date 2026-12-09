@@ -37,7 +37,7 @@ func TestToObservationMapsOperationsAndConvertsPaths(t *testing.T) {
 
 func TestSensorEmitsMassModificationFromEtwEvents(t *testing.T) {
 	var got []domain.Signal
-	s := New(vols, func(sig domain.Signal) { got = append(got, sig) }, nil)
+	s := New(vols, func(sig domain.Signal) { got = append(got, sig) })
 	for i := 0; i < 200; i++ {
 		s.HandleEvent(etw.FileEvent{
 			Op: etw.FileWrite, PID: 1234, At: t0.Add(time.Duration(i) * 10 * time.Millisecond),
@@ -47,11 +47,14 @@ func TestSensorEmitsMassModificationFromEtwEvents(t *testing.T) {
 	if len(got) != 1 || got[0].Type != domain.MassFileModification || got[0].PID != 1234 {
 		t.Fatalf("signals = %+v", got)
 	}
+	if got[0].Evidence["operations"] != "200" || got[0].Evidence["folders"] != "5" {
+		t.Fatalf("evidence = %v", got[0].Evidence)
+	}
 }
 
 func TestSensorQuietBelowThresholdAndAfterProcessEnded(t *testing.T) {
 	var got []domain.Signal
-	s := New(vols, func(sig domain.Signal) { got = append(got, sig) }, nil)
+	s := New(vols, func(sig domain.Signal) { got = append(got, sig) })
 	feed := func(from, n int) {
 		for i := from; i < from+n; i++ {
 			s.HandleEvent(etw.FileEvent{
@@ -68,14 +71,28 @@ func TestSensorQuietBelowThresholdAndAfterProcessEnded(t *testing.T) {
 	}
 }
 
-func TestSensorForwardsParserEvictionPressureAsDegraded(t *testing.T) {
-	var degraded []uint64
-	s := newWithCap(vols, func(domain.Signal) {}, func(total uint64) { degraded = append(degraded, total) }, 8)
+func TestSensorEmitsSensorDegradedUnderEvictionPressure(t *testing.T) {
+	var got []domain.Signal
+	s := newWithCap(vols, func(sig domain.Signal) { got = append(got, sig) }, 8)
 	for i := 0; i < 8+8; i++ {
 		s.parser.Parse(createRecord(uint64(i + 1)))
 	}
-	if len(degraded) == 0 {
-		t.Fatal("no degradation reported under eviction pressure")
+	if len(got) == 0 {
+		t.Fatal("no sensor_degraded under eviction pressure")
+	}
+	for _, g := range got {
+		if g.Type != domain.SensorDegraded || g.Evidence["evictions"] == "" {
+			t.Fatalf("signal = %+v", g)
+		}
+	}
+	// Below capacity nothing is reported.
+	var quiet []domain.Signal
+	q := newWithCap(vols, func(sig domain.Signal) { quiet = append(quiet, sig) }, 8)
+	for i := 0; i < 8; i++ {
+		q.parser.Parse(createRecord(uint64(i + 1)))
+	}
+	if len(quiet) != 0 {
+		t.Fatalf("signals = %+v", quiet)
 	}
 }
 

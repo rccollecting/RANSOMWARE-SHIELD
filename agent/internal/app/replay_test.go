@@ -38,13 +38,13 @@ func TestCorpusHasTheRequiredScenarios(t *testing.T) {
 	}
 	for _, name := range []string{
 		"benign_backup", "benign_windows_update", "benign_compilation",
-		"benign_7zip_extraction", "benign_onedrive_sync",
+		"benign_7zip_extraction", "benign_onedrive_sync", "benign_sensor_degraded_flood",
 	} {
 		if mal, ok := have[name]; !ok || mal {
 			t.Errorf("missing benign trace %s", name)
 		}
 	}
-	for _, name := range []string{"malicious_ransim_chain", "malicious_canary"} {
+	for _, name := range []string{"malicious_ransim_chain", "malicious_canary", "malicious_fast_encrypt", "malicious_note_and_log_clear"} {
 		if mal, ok := have[name]; !ok || !mal {
 			t.Errorf("missing malicious trace %s", name)
 		}

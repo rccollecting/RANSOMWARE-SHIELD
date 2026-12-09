@@ -5,7 +5,9 @@
 package fileactivity
 
 import (
+	"strconv"
 	"sync"
+	"time"
 
 	"ransomware-shield/agent/internal/adapters/windows/etw"
 	"ransomware-shield/agent/internal/app"
@@ -23,21 +25,24 @@ type Sensor struct {
 }
 
 // New returns a sensor. emit must not block (it runs on the ETW consumer
-// thread); onDegraded, when set, is called with the cumulative number of
-// evicted path mappings as eviction pressure grows, so the owner can report
-// the sensor as degraded (an attacker may be flooding creates to blind it).
-func New(vols etw.VolumeMap, emit func(domain.Signal), onDegraded func(totalEvictions uint64)) *Sensor {
-	return newWithCap(vols, emit, onDegraded, 0)
+// thread). When path-map eviction pressure grows (an attacker may be flooding
+// creates to blind the sensor) it emits a low-weight sensor_degraded signal.
+func New(vols etw.VolumeMap, emit func(domain.Signal)) *Sensor {
+	return newWithCap(vols, emit, 0)
 }
 
-func newWithCap(vols etw.VolumeMap, emit func(domain.Signal), onDegraded func(uint64), capacity int) *Sensor {
+func newWithCap(vols etw.VolumeMap, emit func(domain.Signal), capacity int) *Sensor {
 	p := etw.NewFileParser()
 	if capacity > 0 {
 		p = etw.NewFileParserWithCapacity(capacity)
 	}
-	if onDegraded != nil {
-		p.SetPressureHandler(onDegraded)
-	}
+	p.SetPressureHandler(func(total uint64) {
+		emit(domain.Signal{
+			Type:     domain.SensorDegraded,
+			At:       time.Now(),
+			Evidence: domain.NewEvidence("sensor", "file_activity", "evictions", strconv.FormatUint(total, 10)),
+		})
+	})
 	return &Sensor{parser: p, agg: app.NewFileActivity(app.DefaultFileActivityConfig()), vols: vols, emit: emit}
 }
 

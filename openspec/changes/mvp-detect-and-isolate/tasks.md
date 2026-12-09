@@ -445,7 +445,7 @@ Specs: `endpoint-detection` "Renombrado masivo".
 - [x] 1.24.1 Test primero: >= 200 escrituras/renombres en >= 5 carpetas en 10 s da `mass_file_modification`; >= 50 renombres a la misma extensión nueva da `extension_change_burst`; nota en >= 5 carpetas da `ransom_note_created`
 - [x] 1.24.2 Crear `agent/internal/app/fileactivity.go` (agregador puro, parámetros de la política)
 - [x] 1.24.3 Conectar al pipeline (señales con proceso y volumen) (adaptador `adapters/windows/fileactivity` emite señales por callback sin bloqueo; el cableado a Pipeline.Source espera a 1.6b/1.7)
-- [ ] 1.24.4 Agregar trazas al replay (1.7): ráfaga maliciosa y sync de OneDrive benigno
+- [x] 1.24.4 Agregar trazas al replay (1.7): ráfaga maliciosa y sync de OneDrive benigno
 Tests: Linux, sin ETW.
 
 ### PR 1.25 Procesos y señales de sabotaje (~350 líneas, depende de: 1.6, 1.22)

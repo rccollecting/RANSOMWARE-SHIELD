@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -277,27 +278,29 @@ func bump(m map[string]map[string]int, name, folder string, d int) {
 
 func (a *FileActivity) evaluate(w *pidWindow, o FileObservation, ev fileEv) []FileFinding {
 	var out []FileFinding
-	emit := func(t domain.SignalType, count, folders int) {
+	emit := func(t domain.SignalType, count, folders int, evidence ...string) {
 		if last, ok := w.lastEmit[t]; ok && o.At.Sub(last) < a.cfg.Window {
 			return
 		}
 		w.lastEmit[t] = o.At
-		out = append(out, FileFinding{Signal: domain.Signal{Type: t, At: o.At, PID: o.PID}, Count: count, Folders: folders})
+		out = append(out, FileFinding{Signal: domain.Signal{Type: t, At: o.At, PID: o.PID, Evidence: domain.NewEvidence(evidence...)}, Count: count, Folders: folders})
 	}
 	if ev.noteName != "" {
 		n := len(w.notes[ev.noteName])
 		if n >= a.cfg.NoteFolders || a.knownNote(ev.noteName) {
-			emit(domain.RansomNoteCreated, n, n)
+			emit(domain.RansomNoteCreated, n, n, "folders", strconv.Itoa(n), "name", ev.noteName)
 		}
 		return out
 	}
 	// Folder breadth cannot be proven when paths are unresolved (for example
 	// after create-flood evictions), so volume alone then suffices: fail closed.
 	if w.ops >= a.cfg.MassOps && (len(w.folders) >= a.cfg.MassFolders || w.unknown >= a.cfg.MassOps) {
-		emit(domain.MassFileModification, w.ops, len(w.folders))
+		emit(domain.MassFileModification, w.ops, len(w.folders),
+			"operations", strconv.Itoa(w.ops), "folders", strconv.Itoa(len(w.folders)))
 	}
 	if ev.newExt != "" && w.exts[ev.newExt] >= a.cfg.ExtBurstRenames {
-		emit(domain.ExtensionChangeBurst, w.exts[ev.newExt], len(w.folders))
+		emit(domain.ExtensionChangeBurst, w.exts[ev.newExt], len(w.folders),
+			"renames", strconv.Itoa(w.exts[ev.newExt]), "new_extension", ev.newExt, "folders", strconv.Itoa(len(w.folders)))
 	}
 	return out
 }
