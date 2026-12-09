@@ -152,12 +152,12 @@ Tests: `go test ./internal/domain/...` en ubuntu.
 ### PR 1.6 Pipeline, puertos y dobles (~390 líneas, depende de: 1.4, 1.5b)
 Meta: sensores a enriquecedor a score a decisor a outbox, 100 % con fakes.
 Specs: `endpoint-detection` "Detección sin nube ni LLM" ("Sin red"); `risk-scoring` "Critical en sombra".
-- [ ] 1.6.1 Crear `agent/internal/ports/ports.go` con `SignalSource`, `Isolator`, `ProcessKiller`, `PolicyStore`, `EventSink`, `Clock` (design §12)
-- [ ] 1.6.2 Crear `agent/internal/adapters/fake/` (señales en memoria, sink, clock, isolator que registra)
-- [ ] 1.6.3 Crear `agent/internal/app/pipeline.go` (1 goroutine de score, enricher con timeout de 300 ms como puerto)
-- [ ] 1.6.4 Test: señal de canario en fake produce `Decision` Critical "habría aislado" y 0 llamadas al Isolator
-- [ ] 1.6.5 Test: sin sink disponible, los eventos quedan en el outbox fake
-- [ ] 1.6.6 `PolicyStore.Apply` del fake delega en `domain.ApplyPolicy` (1.5b)
+- [x] 1.6.1 Crear `agent/internal/ports/ports.go` con `SignalSource`, `Isolator`, `ProcessKiller`, `PolicyStore`, `EventSink`, `Clock` (design §12)
+- [x] 1.6.2 Crear `agent/internal/adapters/fake/` (señales en memoria, sink, clock, isolator que registra)
+- [x] 1.6.3 Crear `agent/internal/app/pipeline.go` (1 goroutine de score, enricher con timeout de 300 ms como puerto)
+- [x] 1.6.4 Test: señal de canario en fake produce `Decision` Critical "habría aislado" y 0 llamadas al Isolator
+- [x] 1.6.5 Test: sin sink disponible, los eventos quedan en el outbox fake
+- [x] 1.6.6 `PolicyStore.Apply` del fake delega en `domain.ApplyPolicy` (1.5b)
 Tests: `go test ./internal/app/...`.
 
 ### PR 1.7 Replay de trazas y gate de FP (~320 líneas, depende de: 1.6)
