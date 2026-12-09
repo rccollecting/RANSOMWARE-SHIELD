@@ -385,10 +385,15 @@ Tests: `go test -tags=integration ./internal/adapters/windows/etw/...`.
 ### PR 1.22 ETW: parsing de Kernel-File y Kernel-Process (~380 líneas, depende de: 1.21)
 Meta: eventos crudos a estructuras tipadas. Los [NV] del design se confirman acá.
 Specs: `endpoint-detection` "Telemetría de actividad de archivos".
-- [ ] 1.22.1 Test primero con eventos grabados (bytes de muestra) para create, write, rename y delete
-- [ ] 1.22.2 Crear `etw/kernelfile.go` (GUID `{EDD08927-9CC4-4E65-B970-C2560FB5C289}`, keywords e IDs verificados en laboratorio)
-- [ ] 1.22.3 Crear `etw/kernelprocess.go` (inicio de proceso, PID, imagen)
-- [ ] 1.22.4 Documentar en comentario de PR los [NV] resueltos (GUID Kernel-Process, IDs, costo de CPU)
+- [x] 1.22.1 Test primero con bytes de muestra para create, write, rename y delete (fixtures SINTÉTICOS armados según el esquema; no hay captura real porque el shell no es admin)
+- [x] 1.22.2 Crear `etw/kernelfile.go` (GUID `{EDD08927-9CC4-4E65-B970-C2560FB5C289}`, keywords e IDs verificados en esta máquina con `logman` y `wevtutil gp`)
+- [x] 1.22.3 Crear `etw/kernelprocess.go` (inicio de proceso, PID, imagen)
+- [x] 1.22.4 [NV] resueltos, para el comentario del PR:
+  - GUID Kernel-Process = `{22FB2CD6-0E7B-422B-A0C7-2FAD1FD0E716}` [V local, `wevtutil gp`]. Keyword `0x10` PROCESS; ProcessStart id 1 (versiones 0 a 4), ProcessStop id 2 (0 a 3).
+  - Kernel-File [V local]: keywords `0x10` FILENAME, `0x20` FILEIO, `0x80` CREATE, `0x100` READ, `0x200` WRITE, `0x400` DELETE_PATH, `0x800` RENAME_SETLINK_PATH, `0x1000` CREATE_NEW_FILE. Ids: 10 NameCreate, 12 Create, 16 Write, 26 DeletePath, 27 RenamePath, 28 SetLinkPath, 30 CreateNewFile. Máscara usada: `FileKeywords` = 0x10|0x80|0x200|0x400|0x800|0x1000 (sin READ).
+  - Hallazgo: Write NO trae ruta; hay que mapear FileObject/FileKey desde Create/NameCreate (el parser lo hace, con mapas acotados). Close no se habilita, por eso los mapas se reinician al llenarse.
+  - Línea de comandos NO está en ProcessStart; sigue en 1.25 con `NtQueryInformationProcess`.
+  - Sin verificar en esta máquina: layouts de payload (el manifiesto no lista templates) y costo de CPU del 2 %. Test `TestRealEventsParseIntoTypedFileAndProcessEvents` (tag `integration`) los confirma con admin; no pudo correrse (Acceso denegado, shell sin elevación).
 Tests: parsing en tests unit con `//go:build windows`; integración real con archivo temporal.
 
 ### PR 1.23 Sensor de canarios (~390 líneas, depende de: 1.6, 1.22)

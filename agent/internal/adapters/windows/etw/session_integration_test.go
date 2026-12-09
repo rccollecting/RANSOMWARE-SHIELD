@@ -6,25 +6,26 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
-
-	"golang.org/x/sys/windows"
 
 	"ransomware-shield/agent/internal/domain"
 )
 
 const testSession = "RansomwareShield-RT-Test"
 
-var kernelFileGUID = windows.GUID{Data1: 0xEDD08927, Data2: 0x9CC4, Data3: 0x4E65, Data4: [8]byte{0xB9, 0x70, 0xC2, 0x56, 0x0F, 0xB5, 0xC2, 0x89}}
-
 func integrationConfig() Config {
 	return Config{
-		Name:      testSession,
-		Providers: []Provider{{GUID: kernelFileGUID, MatchAny: 0x10 | 0x20 | 0x80 | 0x200 | 0x400 | 0x800}},
+		Name: testSession,
+		Providers: []Provider{
+			{GUID: KernelFileGUID, MatchAny: FileKeywords},
+			{GUID: KernelProcessGUID, MatchAny: ProcessKeyword},
+		},
 	}
 }
 
@@ -119,5 +120,70 @@ func TestSuperviseRecreatesKilledSession(t *testing.T) {
 	}
 	if events.Load() == before {
 		t.Fatal("session was not recreated or delivers no events")
+	}
+}
+
+func TestRealEventsParseIntoTypedFileAndProcessEvents(t *testing.T) {
+	fp := NewFileParser()
+	files := make(chan FileEvent, 4096)
+	procs := make(chan ProcessEvent, 4096)
+	s, err := Start(integrationConfig(), func(r Record) {
+		if ev, ok := fp.Parse(r); ok {
+			select {
+			case files <- ev:
+			default:
+			}
+		}
+		if ev, ok := ParseProcess(r); ok {
+			select {
+			case procs <- ev:
+			default:
+			}
+		}
+	})
+	if err != nil {
+		skipIfDenied(t, err)
+		t.Fatal(err)
+	}
+	defer s.Stop()
+
+	dir := t.TempDir()
+	name := filepath.Join(dir, "canary-probe.txt")
+	renamed := name + ".locked"
+	if err := os.WriteFile(name, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(name, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(renamed); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command("cmd.exe", "/c", "exit", "0")
+	if err := child.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	vols := LoadVolumeMap()
+	want := map[FileOp]bool{FileCreate: false, FileWrite: false, FileRename: false, FileDelete: false}
+	sawChild := false
+	deadline := time.After(10 * time.Second)
+	for !(want[FileCreate] && want[FileWrite] && want[FileRename] && want[FileDelete] && sawChild) {
+		select {
+		case ev := <-files:
+			p := vols.ToDOS(ev.Path)
+			if strings.EqualFold(filepath.Base(p), "canary-probe.txt") || strings.EqualFold(filepath.Base(p), "canary-probe.txt.locked") {
+				if ev.PID != uint32(os.Getpid()) {
+					t.Errorf("%v attributed to pid %d, want %d", ev.Op, ev.PID, os.Getpid())
+				}
+				want[ev.Op] = true
+			}
+		case ev := <-procs:
+			if ev.Kind == ProcessStarted && strings.EqualFold(ev.Image, "cmd.exe") && ev.ParentPID == uint32(os.Getpid()) {
+				sawChild = true
+			}
+		case <-deadline:
+			t.Fatalf("timeout; file ops seen=%v child process=%v", want, sawChild)
+		}
 	}
 }
