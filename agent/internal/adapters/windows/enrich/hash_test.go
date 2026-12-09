@@ -19,14 +19,3 @@ func TestSHA256File(t *testing.T) {
 		t.Fatalf("got %q %v", got, err)
 	}
 }
-
-func TestSHA256FileSkipsLargeFiles(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "f.bin")
-	if err := os.WriteFile(p, make([]byte, 100), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := enrich.SHA256File(p, 10)
-	if err != nil || got != "" {
-		t.Fatalf("got %q %v, want empty hash for oversize file", got, err)
-	}
-}

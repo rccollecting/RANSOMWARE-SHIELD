@@ -10,7 +10,17 @@ import (
 )
 
 // DefaultInterval is the probe period from the design.
-const DefaultInterval = 30 * time.Second
+// It is 60 s because each probe spawns a process.
+const DefaultInterval = 60 * time.Second
+
+// ProbeTimeout is the hard limit for one probe.
+const ProbeTimeout = 10 * time.Second
+
+// PowerShellPath builds the absolute powershell.exe path under the system
+// directory, so a SYSTEM service never resolves binaries through PATH.
+func PowerShellPath(systemDir string) string {
+	return systemDir + `\WindowsPowerShell\v1.0\powershell.exe`
+}
 
 // Detector turns successive counts into shadow_copy_count_drop signals.
 type Detector struct {

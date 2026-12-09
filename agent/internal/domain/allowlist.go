@@ -20,6 +20,11 @@ type Process struct {
 	Path   string
 	SHA256 string
 	Signer string
+	// Unhashed is set when the image was not hashed (for example over the size
+	// cap). An empty SHA256 never matches a hash rule, and the intel feed can
+	// count these images.
+	Unhashed       bool
+	UnhashedReason string
 }
 
 // Allows reports whether any entry permits p. A permitted process gets p = 0

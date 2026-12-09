@@ -25,7 +25,7 @@ var ErrTimeout = errors.New("enrich: timeout")
 // Resolver holds the system probes, injected so the policy stays pure.
 type Resolver struct {
 	Stat   func(path string) (size int64, mtime time.Time, err error)
-	Hash   func(path string) (string, error) // empty hash means skipped
+	Hash   func(path string) (string, error) // ErrTooLarge marks an unhashed image
 	Signer func(path string) (string, error) // error means not verified
 }
 
@@ -81,21 +81,28 @@ func (e *Enricher) Enrich(ctx context.Context, s domain.Signal) (domain.Signal, 
 	if !strings.ContainsAny(s.Image, `\/`) {
 		return s, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, e.timeout)
-	defer cancel()
-	f := e.start(s.Image)
-	select {
-	case <-f.done:
-	case <-ctx.Done():
-		return s, ErrTimeout
+	p, err := e.Identify(ctx, s.Image)
+	if err != nil {
+		return s, err
 	}
-	if f.err != nil {
-		return s, f.err
-	}
-	if e.allowlist != nil && e.allowlist().Allows(f.p) {
+	if e.allowlist != nil && e.allowlist().Allows(p) {
 		s.Allowed = true
 	}
 	return s, nil
+}
+
+// Identify returns the cached or freshly resolved identity of path within the
+// enrichment deadline. Images over the hash cap come back with Unhashed set.
+func (e *Enricher) Identify(ctx context.Context, path string) (domain.Process, error) {
+	ctx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
+	f := e.start(path)
+	select {
+	case <-f.done:
+		return f.p, f.err
+	case <-ctx.Done():
+		return domain.Process{}, ErrTimeout
+	}
 }
 
 // Warm resolves already running processes so their first signal is a cache hit.
@@ -149,6 +156,9 @@ func (e *Enricher) resolve(path string) (domain.Process, error) {
 
 	p := domain.Process{Path: path}
 	p.SHA256, err = e.r.Hash(path)
+	if errors.Is(err, ErrTooLarge) {
+		p.SHA256, p.Unhashed, p.UnhashedReason, err = "", true, "too_large", nil
+	}
 	if err == nil {
 		// A signer error only means "not verified": Signer stays empty.
 		p.Signer, _ = e.r.Signer(path)

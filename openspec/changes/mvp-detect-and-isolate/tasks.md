@@ -464,6 +464,7 @@ Specs: `endpoint-detection` "Señales de sabotaje".
 - [x] 1.26.2 Crear `adapters/windows/vss/` (WMI `Win32_ShadowCopy` cada 30 s)
 - [x] 1.26.3 Crear `adapters/windows/svc/events.go` (SCM 7036/7040/7045 [NV] sobre lista configurable de servicios)
 Tests: lógica en Linux; integración Windows con tag.
+Nota: Reemplazar por WMI nativo (COM) en E2; hoy usa PowerShell por ruta absoluta.
 
 ### PR 1.27 Defender como señal (~280 líneas, depende de: 1.6)
 Meta: `EvtSubscribe` a Defender Operational.
@@ -482,6 +483,7 @@ Specs: `risk-scoring` Allowlist (hash o ruta firmada); `endpoint-detection` "Pro
 - [x] 1.28.3 Crear `adapters/windows/proc/hash.go` y `signer.go` (`WinVerifyTrust`), salteando archivos > 100 MB para el hash de intel
 - [x] 1.28.4 Enriquecer también los procesos ya vivos al iniciar el agente
 Tests: caché y timeout en Linux; `WinVerifyTrust` en integración Windows.
+Límite conocido: imágenes de más de 100 MB no se hashean; quedan con `Unhashed` (`too_large`), nunca coinciden con una regla por hash y se pueden contar desde el feed de intel.
 
 ## 5. Agente instalable y canal (une pistas A, B y D)
 
