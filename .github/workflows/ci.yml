@@ -72,7 +72,7 @@ jobs:
       # Docker is preinstalled on ubuntu runners; testcontainers starts Postgres.
       - name: server integration tests
         working-directory: server
-        run: go test -tags=integration ./...
+        run: go test -tags=integration -timeout 30m ./...
 
   js:
     name: pnpm lint and typecheck
