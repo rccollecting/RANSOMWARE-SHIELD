@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "tool_rule", "signal": "shadow_copy_delete_cmd", "attribute": "parent", "images": ["toolx"], "all": ["frob widgets"]},
+    {"id": "shell_rule", "signal": "defense_evasion", "images": ["cmdlet-q"], "all": ["-wipe"]}
+  ]
+}

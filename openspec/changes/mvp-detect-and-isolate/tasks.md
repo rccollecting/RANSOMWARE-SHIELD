@@ -451,10 +451,11 @@ Tests: Linux, sin ETW.
 ### PR 1.25 Procesos y señales de sabotaje (~350 líneas, depende de: 1.6, 1.22)
 Meta: detectar `vssadmin delete`, `bcdedit`, `wbadmin delete catalog`.
 Specs: `endpoint-detection` "Borrado de copias de sombra", "Parada de servicio por administración legítima" (allowlist).
-- [ ] 1.25.1 Test primero: tabla de líneas de comando (variantes, mayúsculas, rutas) a señal `shadow_copy_delete_cmd`, `bcdedit_recovery_disabled`, `backup_catalog_delete_cmd`
-- [ ] 1.25.2 Crear `agent/internal/app/cmdmatch.go` (matcher puro)
-- [ ] 1.25.3 Crear `adapters/windows/proc/` (línea de comandos con `NtQueryInformationProcess`, respaldo 4688)
+- [x] 1.25.1 Test primero: tabla de líneas de comando (variantes, mayúsculas, rutas) a señal `shadow_copy_delete_cmd`, `bcdedit_recovery_disabled`, `backup_catalog_delete_cmd`
+- [x] 1.25.2 Crear `agent/internal/app/cmdmatch.go` (matcher genérico, sin cadenas de ataque; reglas en `agent/rules/sabotage.json`)
+- [x] 1.25.3 Crear `adapters/windows/proc/` (línea de comandos con `NtQueryInformationProcess`, respaldo 4688)
 - [ ] 1.25.4 Test de integración Windows: ejecutar `vssadmin list shadows` NO dispara y un comando equivalente de laboratorio sí (el borrado real queda en el laboratorio)
+- [ ] 1.25.5 Reglas de detección como datos firmados; el binario no contiene cadenas de ataque. Hecho: matcher genérico + `agent/rules/sabotage.json` + corpus en `app/testdata/` leído en runtime. Pendiente: cargar el archivo desde el directorio de datos del agente, verificar su firma Ed25519 con el bundle de política y recargarlo en caliente (`proc.Sensor.SetRules`)
 Tests: matcher en Linux; integración con tag.
 
 ### PR 1.26 Sonda de copias de sombra y eventos SCM (~300 líneas, depende de: 1.6)
