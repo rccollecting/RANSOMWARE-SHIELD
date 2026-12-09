@@ -419,10 +419,10 @@ Tests: parsing en tests unit con `//go:build windows`; integración real con arc
 ### PR 1.23 Sensor de canarios (~390 líneas, depende de: 1.6, 1.22)
 Meta: despliegue, rotación, restauración y detección con PID.
 Specs: `endpoint-detection` "Canarios" (los 3 escenarios); `risk-scoring` "Canario tocado".
-- [ ] 1.23.1 Test primero (fake): proceso no permitido modifica canario genera `canary_modified`; allowlisted no; borrado genera señal y redespliegue
-- [ ] 1.23.2 Crear `agent/internal/app/canary.go` (lógica pura: nombres `!0...`, rotación 30 días, ubicaciones)
-- [ ] 1.23.3 Crear `adapters/windows/canary/` (docx/xlsx/pdf válidos, `NOT_CONTENT_INDEXED`, Documentos, Escritorio, Imágenes, raíces, shares)
-- [ ] 1.23.4 Atribución de PID con Kernel-File; respaldo `ReadDirectoryChangesW` y verificación de hash cada 60 s
+- [x] 1.23.1 Test primero (fake): proceso no permitido modifica canario genera `canary_modified`; allowlisted no; borrado genera señal y redespliegue
+- [x] 1.23.2 Crear `agent/internal/app/canary.go` (lógica pura: nombres `!0...`, rotación 30 días, ubicaciones) (hecho en `adapters/windows/canary`, paquete propio, sin tocar `app`)
+- [x] 1.23.3 Crear `adapters/windows/canary/` (docx/xlsx/pdf válidos, `NOT_CONTENT_INDEXED`, Documentos, Escritorio, Imágenes, raíces, shares)
+- [ ] 1.23.4 Atribución de PID con Kernel-File; respaldo `ReadDirectoryChangesW` y verificación de hash cada 60 s (parcial: PID por Kernel-File via `FromETW` y verificacion de hash cada 60 s hechos; falta el respaldo `ReadDirectoryChangesW`)
 - [ ] 1.23.5 Caso share: modificación por `System` (PID 4) emite `canary_share_remote` sin aislar el host
 - [ ] 1.23.6 Test de integración Windows: canario real escrito por un proceso de prueba, señal en < 2 s
 Nota (CISO, 2026-12-08): la política trae las ubicaciones como tokens (`{USER_DOCUMENTS}`, `{USER_DESKTOP}`, `{USER_PICTURES}` por cada perfil local, `{PUBLIC_DOCUMENTS}`, `{FIXED_DRIVE_ROOTS}`, `{SMB_SHARES}`) y ESTE sensor los resuelve a rutas reales en el host (1.6b.5 los define y valida). Un token sin resolución se omite y se reporta, nunca deja la lista vacía.

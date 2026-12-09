@@ -1,0 +1,275 @@
+package canary
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"ransomware-shield/agent/internal/domain"
+)
+
+const (
+	stateKey = "canary_registry"
+	// rotateAfter is how long a canary lives before its name is rotated.
+	rotateAfter = 30 * 24 * time.Hour
+	// muteWindow suppresses events on a path the agent itself is touching.
+	muteWindow = 10 * time.Second
+)
+
+// Config wires the sensor. Resolver, FS, State and Now are required; Allow
+// may be nil (nothing is allowlisted).
+type Config struct {
+	Tokens     []string
+	Resolver   Resolver
+	FS         FS
+	State      StateStore
+	Allow      Allowlist
+	Now        func() time.Time
+	SystemDirs []string
+	// Intervals; zero means the defaults (60 s verify, 5 min upkeep, 10 s mute).
+	VerifyEvery   time.Duration
+	MaintainEvery time.Duration
+	MuteWindow    time.Duration
+}
+
+// Sensor deploys canaries and turns tampering into signals. It is safe for
+// concurrent use.
+type Sensor struct {
+	cfg Config
+
+	mu      sync.Mutex
+	recs    []Record
+	mutes   map[string]time.Time
+	skipped []Skipped
+}
+
+// New builds a sensor and loads the registry saved by a previous run.
+func New(cfg Config) *Sensor {
+	s := &Sensor{cfg: cfg, mutes: map[string]time.Time{}}
+	if raw, ok, err := cfg.State.State(stateKey); err == nil && ok {
+		_ = json.Unmarshal(raw, &s.recs)
+	}
+	return s
+}
+
+// Records returns a copy of the deployed canaries.
+func (s *Sensor) Records() []Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Record(nil), s.recs...)
+}
+
+// Deploy places a canary in every resolved location that has none yet.
+func (s *Sensor) Deploy() (Report, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rep := s.deployLocked()
+	return rep, s.saveLocked()
+}
+
+func (s *Sensor) deployLocked() Report {
+	var rep Report
+	for _, tok := range s.cfg.Tokens {
+		locs, err := s.cfg.Resolver.Resolve(tok)
+		if err != nil || len(locs) == 0 {
+			rep.Unresolved = append(rep.Unresolved, tok)
+			continue
+		}
+		for _, loc := range locs {
+			s.placeLocation(loc, &rep)
+		}
+	}
+	return rep
+}
+
+func (s *Sensor) placeLocation(loc Location, rep *Report) {
+	if hasPrefixPath(loc.Path, s.cfg.SystemDirs) {
+		rep.Skipped = append(rep.Skipped, Skipped{Path: loc.Path, Token: loc.Token, Reason: ReasonSystemDir})
+		return
+	}
+	if s.recordIn(loc.Path) >= 0 {
+		return
+	}
+	rec, reason := s.place(loc.Path, loc.Token, 0)
+	if reason != "" {
+		rep.Skipped = append(rep.Skipped, Skipped{Path: loc.Path, Token: loc.Token, Reason: reason})
+		return
+	}
+	s.recs = append(s.recs, rec)
+	rep.Placed = append(rep.Placed, rec.Path)
+}
+
+// place creates a canary in dir under the first free candidate name. It never
+// overwrites: an occupied name is skipped.
+func (s *Sensor) place(dir, token string, gen int) (Record, string) {
+	for attempt := 0; attempt < len(namePool); attempt++ {
+		path := filepath.Join(dir, candidateName(gen, attempt))
+		rec, err := s.createAt(path, token, gen)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return Record{}, ReasonCreate
+		}
+		return rec, ""
+	}
+	return Record{}, ReasonNoName
+}
+
+func (s *Sensor) createAt(path, token string, gen int) (Record, error) {
+	s.muteLocked(path)
+	if err := s.cfg.FS.CreateExclusive(path, buildContent(filepath.Base(path), path)); err != nil {
+		return Record{}, err
+	}
+	_ = s.cfg.FS.MarkHidden(path)
+	id, err := s.cfg.FS.Identity(path)
+	if err != nil {
+		_ = s.cfg.FS.Remove(path)
+		return Record{}, err
+	}
+	return Record{Path: path, Token: token, Size: id.Size, Hash: id.Hash, FileID: id.FileID, Gen: gen, Created: s.cfg.Now()}, nil
+}
+
+func (s *Sensor) recordIn(dir string) int {
+	for i, r := range s.recs {
+		if !r.Retired && samePath(filepath.Dir(r.Path), dir) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *Sensor) muteLocked(path string) {
+	w := s.cfg.MuteWindow
+	if w == 0 {
+		w = muteWindow
+	}
+	s.mutes[normPath(path)] = s.cfg.Now().Add(w)
+}
+
+func (s *Sensor) mutedLocked(path string, at time.Time) bool {
+	until, ok := s.mutes[normPath(path)]
+	return ok && !at.After(until)
+}
+
+// Handle turns a file event into a canary_modified signal when a process that
+// is not allowlisted writes, renames or deletes a canary. Matching uses the
+// path (new or old name) and, when present, the file id.
+func (s *Sensor) Handle(ev FileEvent) (domain.Signal, bool) {
+	if ev.Op != OpWrite && ev.Op != OpRename && ev.Op != OpDelete {
+		return domain.Signal{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.match(ev)
+	if i < 0 || s.mutedLocked(s.recs[i].Path, ev.At) {
+		return domain.Signal{}, false
+	}
+	if s.cfg.Allow != nil && s.cfg.Allow.AllowedPID(ev.PID) {
+		return domain.Signal{}, false
+	}
+	return domain.Signal{Type: domain.CanaryModified, At: ev.At, PID: ev.PID}, true
+}
+
+func (s *Sensor) match(ev FileEvent) int {
+	for i, r := range s.recs {
+		if r.Retired {
+			continue
+		}
+		if samePath(r.Path, ev.Path) || (ev.OldPath != "" && samePath(r.Path, ev.OldPath)) ||
+			(ev.FileID != 0 && r.FileID == ev.FileID) {
+			return i
+		}
+	}
+	return -1
+}
+
+// Verify re-reads every canary and signals the ones that were deleted,
+// replaced or changed (the 60 s backstop when the event stream missed it).
+// A canary is reported once until Maintain restores it.
+func (s *Sensor) Verify() []domain.Signal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.Signal
+	now := s.cfg.Now()
+	for i := range s.recs {
+		r := &s.recs[i]
+		if r.Retired || r.Alerted || s.mutedLocked(r.Path, now) {
+			continue
+		}
+		id, err := s.cfg.FS.Identity(r.Path)
+		if err == nil && id.Hash == r.Hash && id.Size == r.Size && (id.FileID == 0 || r.FileID == 0 || id.FileID == r.FileID) {
+			continue
+		}
+		r.Alerted = true
+		out = append(out, domain.Signal{Type: domain.CanaryModified, At: now})
+	}
+	_ = s.saveLocked()
+	return out
+}
+
+// Maintain is the agent's own upkeep: rotate old canaries, recreate missing
+// ones and place canaries in locations that have none. Its file operations
+// are muted so they never raise a signal.
+func (s *Sensor) Maintain() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.cfg.Now()
+	for i := range s.recs {
+		r := s.recs[i]
+		if r.Retired {
+			continue
+		}
+		switch _, err := s.cfg.FS.Identity(r.Path); {
+		case now.Sub(r.Created) >= rotateAfter:
+			s.muteLocked(r.Path)
+			_ = s.cfg.FS.Remove(r.Path)
+			if nr, reason := s.place(filepath.Dir(r.Path), r.Token, r.Gen+1); reason == "" {
+				s.recs[i] = nr
+			}
+		case errors.Is(err, fs.ErrNotExist):
+			if nr, err := s.createAt(r.Path, r.Token, r.Gen); err == nil {
+				s.recs[i] = nr
+			} else if nr, reason := s.place(filepath.Dir(r.Path), r.Token, r.Gen+1); reason == "" {
+				s.recs[i] = nr
+			}
+		}
+	}
+	s.deployLocked()
+	return s.saveLocked()
+}
+
+func (s *Sensor) saveLocked() error {
+	raw, err := json.Marshal(s.recs)
+	if err != nil {
+		return err
+	}
+	return s.cfg.State.PutState(stateKey, raw)
+}
+
+// normPath makes Windows paths comparable: slashes, case, no trailing slash.
+func normPath(p string) string {
+	p = strings.ReplaceAll(p, "/", `\`)
+	return strings.ToLower(strings.TrimRight(p, `\`))
+}
+
+func samePath(a, b string) bool { return a != "" && b != "" && normPath(a) == normPath(b) }
+
+// underPath reports whether p is dir or inside it.
+func underPath(p, dir string) bool {
+	p, dir = normPath(p), normPath(dir)
+	return dir != "" && (p == dir || strings.HasPrefix(p, dir+`\`))
+}
+
+func hasPrefixPath(p string, dirs []string) bool {
+	for _, d := range dirs {
+		if underPath(p, d) {
+			return true
+		}
+	}
+	return false
+}
