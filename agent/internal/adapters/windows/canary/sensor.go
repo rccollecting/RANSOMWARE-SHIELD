@@ -36,6 +36,11 @@ type Config struct {
 	VerifyEvery   time.Duration
 	MaintainEvery time.Duration
 	MuteWindow    time.Duration
+	// Watch is the ReadDirectoryChangesW fallback; nil disables it.
+	Watch Watcher
+	// WatchGrace delays watcher events so the ETW twin can arrive first
+	// (default 1 s).
+	WatchGrace time.Duration
 }
 
 // Sensor deploys canaries and turns tampering into signals. It is safe for
@@ -46,12 +51,15 @@ type Sensor struct {
 	mu      sync.Mutex
 	recs    []Record
 	mutes   map[string]time.Time
+	etwSeen map[string]time.Time // last ETW sighting per canary (dedupe)
+	wSeen   map[string]time.Time // last watcher sighting per canary
 	skipped []Skipped
 }
 
 // New builds a sensor and loads the registry saved by a previous run.
 func New(cfg Config) *Sensor {
-	s := &Sensor{cfg: cfg, mutes: map[string]time.Time{}}
+	s := &Sensor{cfg: cfg, mutes: map[string]time.Time{},
+		etwSeen: map[string]time.Time{}, wSeen: map[string]time.Time{}}
 	if raw, ok, err := cfg.State.State(stateKey); err == nil && ok {
 		_ = json.Unmarshal(raw, &s.recs)
 	}
@@ -190,7 +198,10 @@ func (s *Sensor) Handle(ev FileEvent) (domain.Signal, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.match(ev)
-	if i < 0 || s.mutedLocked(s.recs[i].Path, ev.At) {
+	if i < 0 {
+		return domain.Signal{}, false
+	}
+	if s.duplicateLocked(s.recs[i].Path, ev) || s.mutedLocked(s.recs[i].Path, ev.At) {
 		return domain.Signal{}, false
 	}
 	if s.cfg.Allow != nil && s.cfg.Allow.AllowedPID(ev.PID) {

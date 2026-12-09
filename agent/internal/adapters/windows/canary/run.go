@@ -23,6 +23,13 @@ func (s *Sensor) Run(ctx context.Context, events <-chan FileEvent, out chan<- do
 	maintain := time.NewTicker(orDefault(s.cfg.MaintainEvery, defaultMaintainEvery))
 	defer verify.Stop()
 	defer maintain.Stop()
+	s.pointWatcher()
+	var watched <-chan FileEvent
+	if s.cfg.Watch != nil {
+		watched = s.cfg.Watch.Events()
+	}
+	delayed := make(chan FileEvent, 64)
+	grace := orDefault(s.cfg.WatchGrace, defaultWatchGrace)
 	emit := func(sig domain.Signal) bool {
 		select {
 		case out <- sig:
@@ -42,6 +49,18 @@ func (s *Sensor) Run(ctx context.Context, events <-chan FileEvent, out chan<- do
 			if sig, hit := s.Handle(ev); hit && !emit(sig) {
 				return ctx.Err()
 			}
+		case ev := <-watched:
+			// Hold the PID-less event so its ETW twin, if any, is seen first.
+			time.AfterFunc(grace, func() {
+				select {
+				case delayed <- ev:
+				case <-ctx.Done():
+				}
+			})
+		case ev := <-delayed:
+			if sig, hit := s.Handle(ev); hit && !emit(sig) {
+				return ctx.Err()
+			}
 		case <-verify.C:
 			for _, sig := range s.Verify() {
 				if !emit(sig) {
@@ -52,6 +71,7 @@ func (s *Sensor) Run(ctx context.Context, events <-chan FileEvent, out chan<- do
 			if err := s.Maintain(); err != nil {
 				return err
 			}
+			s.pointWatcher()
 		}
 	}
 }

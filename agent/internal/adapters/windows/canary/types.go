@@ -72,6 +72,9 @@ type FileEvent struct {
 	Path    string
 	OldPath string
 	FileID  uint64
+	// Watcher marks an event from the ReadDirectoryChangesW fallback: it has
+	// no PID and is dropped when the ETW stream already reported the change.
+	Watcher bool
 }
 
 // Record is one deployed canary as stored in the agent store.
