@@ -142,11 +142,11 @@ Tests: tabla de sobres inválidos, ninguno se aplica.
 ### PR 1.5b Límites al recibir y cargar una política (~320 líneas, depende de: 1.5, 1.4b)
 Meta: `ApplyPolicy` pura = firma + `Validate`. Rechazo completo si viola un límite. Una firma válida NO alcanza. El clasificador de reducciones (`Classify`) entra en E2 (2.6d).
 Specs: `product-security` "Guardrails del agente" (escenarios de rechazo y "Replay de una política vieja"); criterio de éxito "el agente rechaza el 100 % de los sobres bien firmados que violan los límites".
-- [ ] 1.5b.1 Test primero: corpus de >= 12 sobres con FIRMA VÁLIDA (clave efímera generada en el test) que violan cada regla de `Validate`; el agente rechaza el 100 % y no aplica ninguno
-- [ ] 1.5b.2 Crear `agent/internal/domain/applypolicy.go`: `ApplyPolicy(envelope, current, lastSeq) Result` (aceptada, o rechazada con `Violations`)
-- [ ] 1.5b.3 Test: v10 (más permisiva) tras v12 se rechaza por `seq`; política cacheada que no pasa guardrails al cargar arranca con defaults en sombra (mismo camino que firma inválida)
-- [ ] 1.5b.4 Actualizar `arch_test.go` de 1.3: el dominio importa solo stdlib y `contracts/policyguard`
-- [ ] 1.5b.5 Test: ningún campo de política puede cambiar los límites (viven en el binario)
+- [x] 1.5b.1 Test primero: corpus de >= 12 sobres con FIRMA VÁLIDA (clave efímera generada en el test) que violan cada regla de `Validate`; el agente rechaza el 100 % y no aplica ninguno
+- [x] 1.5b.2 Crear `agent/internal/domain/applypolicy.go`: `ApplyPolicy(envelope, current, lastSeq) Result` (aceptada, o rechazada con `Violations`)
+- [x] 1.5b.3 Test: v10 (más permisiva) tras v12 se rechaza por `seq`; política cacheada que no pasa guardrails al cargar arranca con defaults en sombra (mismo camino que firma inválida)
+- [x] 1.5b.4 Actualizar `arch_test.go` de 1.3: el dominio importa solo stdlib y `contracts/policyguard`
+- [x] 1.5b.5 Test: ningún campo de política puede cambiar los límites (viven en el binario)
 Tests: `go test ./internal/domain/...` en ubuntu.
 
 ### PR 1.6 Pipeline, puertos y dobles (~390 líneas, depende de: 1.4, 1.5b)

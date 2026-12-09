@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"ransomware-shield/contracts/policyguard"
 )
 
 // ErrPolicyMode means the policy carries a mode other than shadow or enforce.
@@ -101,13 +103,15 @@ type Loaded struct {
 	Seq int64
 	// Fallback is true when the cached policy was rejected and the embedded
 	// shadow defaults are in force; Err says why.
-	Fallback bool
-	Err      error
+	Fallback   bool
+	Err        error
+	Violations []policyguard.Violation
 }
 
 // LoadPolicy re-verifies a cached policy envelope at startup. Age is not
-// checked (an offline agent keeps an old policy), but signature, tenant and
-// kind are. On any failure it falls back to the embedded shadow defaults.
+// checked (an offline agent keeps an old policy), but signature, tenant,
+// kind and guardrails are. On any failure it falls back to the embedded
+// shadow defaults, the same path as an invalid signature.
 func LoadPolicy(raw []byte, t Trust) Loaded {
 	fail := func(err error) Loaded {
 		return Loaded{Policy: DefaultPolicyDoc(), Fallback: true, Err: err}
@@ -119,6 +123,11 @@ func LoadPolicy(raw []byte, t Trust) Loaded {
 	doc, err := decodePolicy(p)
 	if err != nil {
 		return fail(err)
+	}
+	if vs := Violations(doc); len(vs) != 0 {
+		l := fail(ErrGuardrail)
+		l.Violations = vs
+		return l
 	}
 	return Loaded{Policy: doc, Seq: p.Seq}
 }
