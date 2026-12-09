@@ -89,6 +89,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r --if-present run lint
       - run: pnpm -r --if-present run typecheck
+      - run: pnpm --filter web test
 
   agent-windows:
     name: agent (windows)
