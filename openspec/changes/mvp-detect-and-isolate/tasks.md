@@ -272,13 +272,14 @@ Nota: PR 1.12 se entregó en dos commits: (1/2) roles, RLS de tenants y almacén
 ### PR 1.12b TOTP para todos los roles, bloqueo y re-autenticación (~370 líneas, depende de: 1.12, 1.11b)
 Meta: nadie entra sin TOTP, la fuerza bruta no sirve ni como DoS, y existe un step-up de TOTP para las acciones sensibles.
 Specs: `tenant-management` "Autenticación de usuarios" ("Primer login sin TOTP", "Fuerza bruta sobre una cuenta", "Muchas cuentas desde una IP"); `product-security` "Cuatro ojos" (re-autenticación TOTP); design §18.4; threat-model CP-1, CP-7.
-- [ ] 1.12b.1 Test primero: primer login de CUALQUIER rol (incluido `platform_admin`, sin atajo) obliga a enrolar TOTP antes de ver datos; 5 fallos seguidos de contraseña o TOTP bloquean 15 min y se audita; otro owner desbloquea antes; 10 intentos por minuto desde una IP responden "demasiados intentos" sin evaluar credenciales
-- [ ] 1.12b.2 Crear `server/internal/app/lockout.go`: contadores por cuenta (Postgres) y por IP (ventana en memoria), con reloj inyectado
-- [ ] 1.12b.3 Handlers: enrolar TOTP, `POST /users/{id}/unlock` (owner) y reset de TOTP por otro owner, auditados con 1.11b
-- [ ] 1.12b.4 Primitiva `RequireRecentTOTP(ctx, user)` (step-up, código de un solo uso por acción) para cuatro ojos, kill switch y liberación
-- [ ] 1.12b.5 Emitir el evento de dominio `owner_changed` (alta, baja, email anterior y nuevo) para el aviso de E2 (2.13c)
-- [ ] 1.12b.6 `shieldd user reset-totp` para `platform_admin` (owner único sin TOTP, con verificación de identidad fuera de banda) y `docs/runbooks/totp-reset.md`
+- [x] 1.12b.1 Test primero: primer login de CUALQUIER rol (incluido `platform_admin`, sin atajo) obliga a enrolar TOTP antes de ver datos; 5 fallos seguidos de contraseña o TOTP bloquean 15 min y se audita; otro owner desbloquea antes; 10 intentos por minuto desde una IP responden "demasiados intentos" sin evaluar credenciales
+- [x] 1.12b.2 Crear `server/internal/app/lockout.go`: contadores por cuenta (Postgres) y por IP (ventana en memoria), con reloj inyectado
+- [x] 1.12b.3 Handlers: enrolar TOTP, `POST /users/{id}/unlock` (owner) y reset de TOTP por otro owner, auditados con 1.11b
+- [x] 1.12b.4 Primitiva `RequireRecentTOTP(ctx, user)` (step-up, código de un solo uso por acción) para cuatro ojos, kill switch y liberación
+- [x] 1.12b.5 Emitir el evento de dominio `owner_changed` (alta, baja, email anterior y nuevo) para el aviso de E2 (2.13c)
+- [x] 1.12b.6 `shieldd user reset-totp` para `platform_admin` (owner único sin TOTP, con verificación de identidad fuera de banda) y `docs/runbooks/totp-reset.md`
 Tests: unit con reloj inyectado; integración Postgres.
+Nota: Limitador por IP en memoria y por proceso; pasar a compartido si hay más de una réplica de `api`. La IP del cliente solo se toma de `X-Forwarded-For` si el peer está en `SHIELD_TRUSTED_PROXIES` (CIDRs, vacío por defecto).
 
 ### PR 1.13 PKI y firmas por tenant (~380 líneas, depende de: 1.9, 1.9b)
 Meta: CA, certs de agente, claves Ed25519 de tenant cifradas en reposo.

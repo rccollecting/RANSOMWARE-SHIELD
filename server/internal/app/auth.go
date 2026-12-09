@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -37,16 +37,32 @@ type Store interface {
 	LookupSession(ctx context.Context, tokenHash []byte, now time.Time) (domain.Session, error)
 	RevokeSession(ctx context.Context, p domain.Principal) error
 	CreateUser(ctx context.Context, p domain.Principal, email, passwordHash string, role domain.Role, sourceIP string) (string, error)
+
+	RegisterFailure(ctx context.Context, p domain.Principal, now time.Time, sourceIP string) (locked bool, err error)
+	ResetFailures(ctx context.Context, p domain.Principal) error
+
+	BeginTOTPEnrollment(ctx context.Context, p domain.Principal, sealed []byte) error
+	PendingTOTP(ctx context.Context, p domain.Principal) ([]byte, error)
+	CompleteTOTPEnrollment(ctx context.Context, p domain.Principal, step int64, sourceIP string) error
+	TOTPState(ctx context.Context, p domain.Principal) (sealed []byte, lastStep int64, err error)
+	ConsumeTOTPStep(ctx context.Context, p domain.Principal, step int64) (bool, error)
 }
 
 // Auth serves login, logout and user creation, and guards other routes.
 type Auth struct {
-	Store Store
-	Now   func() time.Time
-	TTL   time.Duration
+	Store          Store
+	Now            func() time.Time
+	TTL            time.Duration
+	MasterKey      []byte         // 32 bytes: seals the TOTP secrets
+	IPs            *IPLimiter     // login attempts per IP; nil disables the limit
+	Issuer         string         // shown by authenticator apps
+	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed (SHIELD_TRUSTED_PROXIES)
 }
 
-type principalKey struct{}
+type (
+	principalKey struct{}
+	sessionKey   struct{}
+)
 
 // PrincipalFrom returns the authenticated caller set by Authenticate.
 func PrincipalFrom(ctx context.Context) (domain.Principal, bool) {
@@ -57,13 +73,19 @@ func PrincipalFrom(ctx context.Context) (domain.Principal, bool) {
 // Routes registers the auth endpoints on mux.
 func (a *Auth) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
-	mux.Handle("POST /api/v1/auth/logout", a.Authenticate(http.HandlerFunc(a.logout)))
+	mux.Handle("POST /api/v1/auth/logout", a.authenticate(http.HandlerFunc(a.logout), true))
+	// Enrollment is the only thing a session without TOTP may do.
+	mux.Handle("POST /api/v1/auth/totp/enroll", a.authenticate(http.HandlerFunc(a.totpEnroll), true))
+	mux.Handle("POST /api/v1/auth/totp/confirm", a.authenticate(http.HandlerFunc(a.totpConfirm), true))
+
 	mux.Handle("POST /api/v1/users", a.Authenticate(a.Require(domain.ActionManageUsers)(http.HandlerFunc(a.createUser))))
 }
 
-// Authenticate requires a valid session cookie and, for state-changing
-// methods, the CSRF token of that session.
-func (a *Auth) Authenticate(next http.Handler) http.Handler {
+// Authenticate requires a valid session cookie of a user with TOTP enrolled
+// and, for state-changing methods, the CSRF token of that session.
+func (a *Auth) Authenticate(next http.Handler) http.Handler { return a.authenticate(next, false) }
+
+func (a *Auth) authenticate(next http.Handler, allowPending bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(SessionCookie)
 		if err != nil || c.Value == "" {
@@ -88,8 +110,14 @@ func (a *Auth) Authenticate(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if s.TOTPPending && !allowPending {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "totp_enrollment_required"})
+			return
+		}
 		p := domain.Principal{UserID: s.UserID, TenantID: s.TenantID, Role: s.Role, SessionID: s.ID}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		ctx = context.WithValue(ctx, sessionKey{}, s)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -123,8 +151,22 @@ func dummyPasswordHash() string {
 	return dummyHash
 }
 
+// loginFailed answers every credential failure identically.
+func loginFailed(w http.ResponseWriter) {
+	http.Error(w, "invalid credentials", http.StatusUnauthorized)
+}
+
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Email, Password string }
+	ip := a.clientIP(r)
+	// Over the limit: refuse before reading or evaluating any credential.
+	if a.IPs != nil && !a.IPs.Allow(ip) {
+		http.Error(w, "too many attempts", http.StatusTooManyRequests)
+		return
+	}
+	var in struct {
+		Email, Password string
+		TOTPCode        string `json:"totp_code"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
@@ -132,18 +174,41 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	hash := acct.PasswordHash
 	if err != nil {
 		hash = dummyPasswordHash()
+		if !errors.Is(err, domain.ErrNotFound) {
+			slog.Error("login lookup", "err", err)
+		}
 	}
-	ok := VerifyPassword(hash, in.Password) && err == nil && !acct.Disabled
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		slog.Error("login lookup", "err", err)
+	passwordOK := VerifyPassword(hash, in.Password) && err == nil
+	now := a.Now()
+	// Locked or disabled accounts get the same answer, and a locked account
+	// does not accumulate more failures.
+	if !passwordOK && err == nil && !acct.Disabled && !LockedAt(now, acct.LockedUntil) {
+		a.registerFailure(r.Context(), acct.Principal(), ip)
 	}
-	if !ok {
-		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+	if !passwordOK || acct.Disabled || LockedAt(now, acct.LockedUntil) {
+		loginFailed(w)
 		return
 	}
+
+	enrolled := len(acct.TOTPSecretEnc) > 0
+	if enrolled {
+		if in.TOTPCode == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "totp_required"})
+			return
+		}
+		if !a.checkTOTP(r.Context(), acct.Principal(), acct.TOTPSecretEnc, acct.TOTPLastStep, in.TOTPCode) {
+			a.registerFailure(r.Context(), acct.Principal(), ip)
+			loginFailed(w)
+			return
+		}
+	}
+	if err := a.Store.ResetFailures(r.Context(), acct.Principal()); err != nil {
+		slog.Error("reset failures", "err", err)
+	}
+
 	token, csrf := randomToken(), randomToken()
-	expires := a.Now().Add(a.TTL)
-	if err := a.Store.CreateSession(r.Context(), acct, hashToken(token), csrf, expires, false); err != nil {
+	expires := now.Add(a.TTL)
+	if err := a.Store.CreateSession(r.Context(), acct, hashToken(token), csrf, expires, !enrolled); err != nil {
 		slog.Error("create session", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -152,7 +217,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		Name: SessionCookie, Value: token, Path: "/", Expires: expires,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, map[string]string{"csrf_token": csrf, "role": string(acct.Role)})
+	writeJSON(w, http.StatusOK, map[string]any{"csrf_token": csrf, "role": string(acct.Role), "totp_enrollment_required": !enrolled})
 }
 
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
@@ -186,8 +251,7 @@ func (a *Auth) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	id, err := a.Store.CreateUser(r.Context(), p, in.Email, hash, in.Role, ip)
+	id, err := a.Store.CreateUser(r.Context(), p, in.Email, hash, in.Role, a.clientIP(r))
 	if err != nil {
 		slog.Error("create user", "err", err)
 		http.Error(w, "cannot create user", http.StatusConflict)
@@ -223,4 +287,11 @@ func randomToken() string {
 func hashToken(token string) []byte {
 	h := sha256.Sum256([]byte(token))
 	return h[:]
+}
+
+// registerFailure counts a failed password or TOTP toward the account lock.
+func (a *Auth) registerFailure(ctx context.Context, p domain.Principal, ip string) {
+	if _, err := a.Store.RegisterFailure(ctx, p, a.Now(), ip); err != nil {
+		slog.Error("register failure", "err", err)
+	}
 }

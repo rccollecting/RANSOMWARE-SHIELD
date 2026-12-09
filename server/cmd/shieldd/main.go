@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -48,7 +49,8 @@ func run(args []string, getenv func(string) string) error {
 	if args[0] == "migrate" {
 		return app.Migrate(ctx, cfg.DB.DSN(cfg.DB.OwnerUser, cfg.DB.OwnerPassword), cfg.DB.AppPassword)
 	}
-	if args[0] == "tenant" {
+	switch args[0] {
+	case "tenant":
 		return tenantCommand(ctx, cfg, args[1:])
 	}
 	return serve(ctx, cfg)
@@ -69,9 +71,13 @@ func serve(ctx context.Context, cfg app.Config) error {
 	}
 	defer func() { _ = db.Close() }()
 
+	key, err := cfg.MasterKeyBytes()
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           routes(db),
+		Handler:           routes(db, key, cfg.TrustedProxies),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -92,9 +98,13 @@ func serve(ctx context.Context, cfg app.Config) error {
 const sessionTTL = 8 * time.Hour
 
 // routes serves health checks and the authenticated API under /api/.
-func routes(db *sql.DB) http.Handler {
+func routes(db *sql.DB, masterKey []byte, trustedProxies []netip.Prefix) http.Handler {
 	root := http.NewServeMux()
-	auth := &app.Auth{Store: &postgres.AuthStore{DB: db}, Now: time.Now, TTL: sessionTTL}
+	auth := &app.Auth{
+		Store: &postgres.AuthStore{DB: db}, Now: time.Now, TTL: sessionTTL, MasterKey: masterKey,
+		IPs:    app.NewIPLimiter(app.IPAttempts, app.IPWindow, time.Now),
+		Issuer: "Ransomware Shield", TrustedProxies: trustedProxies,
+	}
 	auth.Routes(root)
 	root.Handle("/", app.NewHandler(dbPinger{db}))
 	return root

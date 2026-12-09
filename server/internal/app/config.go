@@ -1,18 +1,21 @@
 package app
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 )
 
 // Config is the process configuration read from the environment.
 type Config struct {
-	Env        string // "production" (default) or "dev"
-	ListenAddr string
-	DB         DBConfig
-	MasterKey  string // base64, from SHIELD_MASTER_KEY_FILE; never logged
+	Env            string // "production" (default) or "dev"
+	ListenAddr     string
+	DB             DBConfig
+	MasterKey      string         // base64, from SHIELD_MASTER_KEY_FILE; never logged
+	TrustedProxies []netip.Prefix // SHIELD_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is believed (empty by default)
 }
 
 // DBConfig holds Postgres connection settings. OwnerUser runs migrations,
@@ -72,7 +75,21 @@ func LoadWith(getenv func(string) string, log *slog.Logger) (Config, error) {
 	cfg.DB.OwnerPassword = secrets["POSTGRES_PASSWORD"]
 	cfg.DB.AppPassword = secrets["SHIELD_DB_APP_PASSWORD"] // optional here: only gives the app role a login
 	cfg.MasterKey = secrets["SHIELD_MASTER_KEY"]
+	proxies, err := ParseCIDRs(getenv("SHIELD_TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TrustedProxies = proxies
 	return cfg, nil
+}
+
+// MasterKeyBytes decodes the base64 master key and checks it is 32 bytes.
+func (c Config) MasterKeyBytes() ([]byte, error) {
+	key, err := base64.StdEncoding.DecodeString(c.MasterKey)
+	if err != nil || len(key) != 32 {
+		return nil, fmt.Errorf("SHIELD_MASTER_KEY must be 32 bytes in base64")
+	}
+	return key, nil
 }
 
 // DSN builds a connection string for the given user and password.
