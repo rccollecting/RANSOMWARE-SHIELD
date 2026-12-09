@@ -29,6 +29,9 @@ type Signal struct {
 	At   time.Time
 	// PID is the attributed process, or 0 when there is no attribution.
 	PID uint32
+	// Image is the attributed process image name or path, used to protect
+	// critical system processes from being killed.
+	Image string
 	// Allowed is set by the enricher when the process is allowlisted. Such a
 	// signal contributes p = 0.
 	Allowed bool

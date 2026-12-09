@@ -111,10 +111,10 @@ Tests: table-driven tal cual, decaimiento por tiempo inyectado, un sensor solo n
 ### PR 1.4 Allowlist y `Decide` (~330 líneas, depende de: 1.3)
 Meta: función pura de decisión por nivel, perfil protegido, modo sombra y kill switch.
 Specs: `risk-scoring` Allowlist, Modo sombra por defecto ("Backup legítimo", "Critical en sombra"); `incident-management` "Etiqueta sin servidor"; `endpoint-detection` "Proceso allowlisted toca un canario".
-- [ ] 1.4.1 Test primero: matriz nivel x protegido x modo x kill switch (design §4.4), incluida la salida "habría hecho: ..."
-- [ ] 1.4.2 Crear `agent/internal/domain/allowlist.go`: SHA-256 o firmante + ruta, ruta sola rechazada, proceso permitido da p=0
-- [ ] 1.4.3 Crear `agent/internal/domain/decide.go` con `Decide(a, p, h, ks) []Action` y exclusión de procesos críticos y sin atribución
-- [ ] 1.4.4 Defaults: `mode=shadow`, `auto_enabled=false`
+- [x] 1.4.1 Test primero: matriz nivel x protegido x modo x kill switch (design §4.4), incluida la salida "habría hecho: ..."
+- [x] 1.4.2 Crear `agent/internal/domain/allowlist.go`: SHA-256 o firmante + ruta, ruta sola rechazada, proceso permitido da p=0
+- [x] 1.4.3 Crear `agent/internal/domain/decide.go` con `Decide(a, p, h, ks) []Action` y exclusión de procesos críticos y sin atribución
+- [x] 1.4.4 Defaults: `mode=shadow`, `auto_enabled=false`
 Tests: ningún camino en sombra devuelve acciones ejecutables; protegido nunca devuelve `isolate_full` automático.
 
 ### PR 1.4b `contracts/policyguard`: límites y `Validate` (~340 líneas, depende de: 1.1b)

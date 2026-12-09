@@ -104,15 +104,18 @@ type Assessment struct {
 	Direct bool
 	// PID is the attributed process: the canary toucher if any, otherwise
 	// the strongest attributed signal. 0 means no attribution.
-	PID           uint32
+	PID uint32
+	// Image is the image of PID, when known.
+	Image         string
 	Contributions []Contribution
 }
 
 type observed struct {
-	typ SignalType
-	at  time.Time
-	pid uint32
-	p   float64
+	typ   SignalType
+	at    time.Time
+	pid   uint32
+	image string
+	p     float64
 }
 
 // Engine is the pure scoring engine. It does no I/O and takes time as an
@@ -130,7 +133,7 @@ func NewEngine(cfg Config) *Engine { return &Engine{cfg: cfg} }
 // Observe records a signal and re-evaluates at now.
 func (e *Engine) Observe(s Signal, now time.Time) Assessment {
 	if p, ok := e.signalP(s); ok {
-		e.signals = append(e.signals, observed{typ: s.Type, at: s.At, pid: s.PID, p: p})
+		e.signals = append(e.signals, observed{typ: s.Type, at: s.At, pid: s.PID, image: s.Image, p: p})
 	}
 	return e.Evaluate(now)
 }
@@ -162,6 +165,7 @@ func (e *Engine) Evaluate(now time.Time) Assessment {
 	perType := map[SignalType]float64{} // running product of (1 - p_i)
 	var order []SignalType
 	var canaryPID, bestPID uint32
+	var canaryImage, bestImage string
 	var canaryAt time.Time
 	var bestP float64
 	direct := false
@@ -175,10 +179,10 @@ func (e *Engine) Evaluate(now time.Time) Assessment {
 		if s.typ == CanaryModified {
 			direct = true
 			if s.at.After(canaryAt) || canaryAt.IsZero() {
-				canaryAt, canaryPID = s.at, s.pid
+				canaryAt, canaryPID, canaryImage = s.at, s.pid, s.image
 			}
 		} else if s.pid != 0 && p > bestP {
-			bestP, bestPID = p, s.pid
+			bestP, bestPID, bestImage = p, s.pid, s.image
 		}
 	}
 
@@ -199,13 +203,13 @@ func (e *Engine) Evaluate(now time.Time) Assessment {
 	prev := e.level
 	e.level = e.applyHysteresis(score, now)
 
-	pid := bestPID
+	pid, image := bestPID, bestImage
 	if canaryPID != 0 {
-		pid = canaryPID
+		pid, image = canaryPID, canaryImage
 	}
 	return Assessment{
 		At: now, Score: score, Level: e.level, Previous: prev, Changed: e.level != prev,
-		Direct: direct, PID: pid, Contributions: contribs,
+		Direct: direct, PID: pid, Image: image, Contributions: contribs,
 	}
 }
 
