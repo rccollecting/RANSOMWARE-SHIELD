@@ -1,0 +1,15 @@
+change: mvp-detect-and-isolate
+artifact_store: openspec
+execution_mode: interactive
+delivery_strategy: ask-on-risk
+updated: 2026-12-08
+
+phases:
+  explore: done
+  proposal: pending
+  spec: pending
+  design: pending
+  tasks: pending
+  apply: pending
+  verify: pending
+  archive: pending
