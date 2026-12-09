@@ -50,6 +50,13 @@ func WithTenantTx(ctx context.Context, db *sql.DB, tenant string, fn func(*Tx) e
 	return inTx(ctx, db, `SELECT set_config('app.tenant_id', $1, true)`, tenant, fn)
 }
 
+// WithPlatformTx is WithTenantTx for platform_admin work: it sets the
+// transaction-local app.platform_admin flag that unlocks platform audit events
+// and the tenants table. Callers must have authorized platform_admin first.
+func WithPlatformTx(ctx context.Context, db *sql.DB, fn func(*Tx) error) error {
+	return inTx(ctx, db, `SELECT set_config('app.platform_admin', $1, true)`, "on", fn)
+}
+
 func inTx(ctx context.Context, db *sql.DB, setSQL, setArg string, fn func(*Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

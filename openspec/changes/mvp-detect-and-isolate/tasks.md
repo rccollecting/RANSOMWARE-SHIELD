@@ -251,11 +251,11 @@ Tests: `cd server && go test -tags=integration ./...`; gate de CI.
 ### PR 1.11b Auditoría inmutable base (~330 líneas, depende de: 1.11)
 Meta: `audit_log` append-only con cadena de hash disponible desde E1, para cuatro ojos, bloqueos y publicación de políticas.
 Specs: `incident-management` "Auditoría inmutable" ("Intento de borrar auditoría"); `product-security` "Cuatro ojos" (auditar solicitante y aprobador); `tenant-management` "Autenticación de usuarios" (bloqueo auditado).
-- [ ] 1.11b.1 Test primero (integración): UPDATE o DELETE sobre `audit_log` falla para `shield_app` y el intento queda registrado; la cadena `prev_hash` verifica; alterar una fila rompe la verificación; el test RLS de 1.11 sigue verde
-- [ ] 1.11b.2 Migración `*_audit_log.sql`: `audit_log` (`tenant_id` nulo para eventos de plataforma, `seq` por tenant, `actor_id`, `second_actor_id`, `action`, `target`, `source_ip`, `payload`, `prev_hash`, `hash`) con RLS; los eventos de plataforma solo los lee `platform_admin`
-- [ ] 1.11b.3 `REVOKE UPDATE, DELETE` y trigger que rechaza ambos
-- [ ] 1.11b.4 Crear `server/internal/adapters/postgres/audit.go`: `Append` dentro de la transacción de la acción (serializa por tenant con advisory lock) y `VerifyChain`
-- [ ] 1.11b.5 Registrar el intento rechazado (`audit_tamper_attempt`) en una transacción aparte
+- [x] 1.11b.1 Test primero (integración): UPDATE o DELETE sobre `audit_log` falla para `shield_app` y el intento queda registrado; la cadena `prev_hash` verifica; alterar una fila rompe la verificación; el test RLS de 1.11 sigue verde
+- [x] 1.11b.2 Migración `*_audit_log.sql`: `audit_log` (`tenant_id` nulo para eventos de plataforma, `seq` por tenant, `actor_id`, `second_actor_id`, `action`, `target`, `source_ip`, `payload`, `prev_hash`, `hash`) con RLS; los eventos de plataforma solo los lee `platform_admin`
+- [x] 1.11b.3 `REVOKE UPDATE, DELETE` y trigger que rechaza ambos
+- [x] 1.11b.4 Crear `server/internal/adapters/postgres/audit.go`: `Append` dentro de la transacción de la acción (serializa por tenant con advisory lock) y `VerifyChain`
+- [x] 1.11b.5 Registrar el intento rechazado (`audit_tamper_attempt`) en una transacción aparte
 Tests: `cd server && go test -tags=integration ./...`.
 
 ### PR 1.12 Tenants, usuarios, roles y sesiones (~390 líneas, depende de: 1.11, 1.9b)

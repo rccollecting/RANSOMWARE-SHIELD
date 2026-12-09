@@ -41,6 +41,9 @@ var seedSQL = map[string]func(t, host, inc string) string{
 	"incidents": func(t, h, _ string) string {
 		return fmt.Sprintf(`INSERT INTO incidents (tenant_id, host_id, state) VALUES ('%s', '%s', 'open')`, t, h)
 	},
+	"audit_log": func(t, _, _ string) string {
+		return fmt.Sprintf(`INSERT INTO audit_log (tenant_id, seq, action, target, prev_hash, hash) VALUES ('%s', 1, 'seed', 'x', '\x00', '\x01')`, t)
+	},
 	"incident_events": func(t, _, inc string) string {
 		return fmt.Sprintf(`INSERT INTO incident_events (tenant_id, incident_id, kind) VALUES ('%s', '%s', 'k')`, t, inc)
 	},
@@ -124,6 +127,11 @@ func TestRLSMatrixTenantAcannotTouchTenantB(t *testing.T) {
 				t.Errorf("%s as A: own=%d (want >=1) foreign=%d (want 0)", tbl, own, foreign)
 			}
 			// B's rows are invisible to writes too: nothing matched, nothing changed.
+			// audit_log is immutable for shield_app (UPDATE/DELETE error out):
+			// that is asserted in audit_integration_test.go.
+			if tbl == "audit_log" {
+				return nil
+			}
 			for _, stmt := range []string{
 				`UPDATE ` + tbl + ` SET tenant_id = tenant_id WHERE tenant_id = $1`,
 				`DELETE FROM ` + tbl + ` WHERE tenant_id = $1`,
