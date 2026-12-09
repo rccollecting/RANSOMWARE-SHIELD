@@ -152,7 +152,9 @@ if (-not ("$exists".Trim() -eq '1')) {
 # ── 5. shieldd ───────────────────────────────────────────────────────
 Write-Step "shieldd"
 $cp = Get-Service -Name 'ShieldControlPlane' -ErrorAction SilentlyContinue
-if ($cp -and $cp.Status -eq 'Running') { Stop-Service ShieldControlPlane }
+# -Force: ShieldCaddy depende de este servicio y se para con él (se vuelve a
+# arrancar en el paso de Caddy).
+if ($cp -and $cp.Status -eq 'Running') { Stop-Service ShieldControlPlane -Force }
 Copy-Item $ShielddExe $shieldd -Force
 
 $envLines = @(

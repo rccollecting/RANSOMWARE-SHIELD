@@ -130,6 +130,7 @@ export function ClassifyForm({
             <input
               type="radio"
               name="status"
+              value="resolved"
               checked={target === "resolved"}
               onChange={() => setTarget("resolved")}
             />{" "}
@@ -139,6 +140,7 @@ export function ClassifyForm({
             <input
               type="radio"
               name="status"
+              value="false_positive"
               checked={target === "false_positive"}
               onChange={() => setTarget("false_positive")}
             />{" "}

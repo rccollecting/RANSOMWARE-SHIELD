@@ -150,7 +150,9 @@ const DID: Record<Action["kind"], string> = {
 export function describeAction(a: Action): string {
   const base = (a.would_have ? WOULD_HAVE : DID)[a.kind] ?? a.kind;
   const pid = a.target_pid ? ` (PID ${a.target_pid})` : "";
-  const reason = a.reason ? `: ${a.reason}` : "";
+  // El agente ya antepone "habría hecho:" en sombra; el rótulo lo dice.
+  const detail = (a.reason ?? "").replace(/^\s*habr[ií]a hecho:?\s*/i, "").trim();
+  const reason = detail ? `: ${detail}` : "";
   return `${base}${pid}${reason}`;
 }
 

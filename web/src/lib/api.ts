@@ -147,12 +147,34 @@ export function getCsrfToken(): string | null {
   return csrfToken;
 }
 
+// Marca (solo en esta pestaña) que hubo una sesión válida: así un 401 dice
+// "tu sesión venció" únicamente a quien ya había entrado.
+const SESSION_FLAG = "shield.had_session";
+
+function sessionFlag(op: "set" | "take"): boolean {
+  try {
+    if (op === "set") {
+      window.sessionStorage.setItem(SESSION_FLAG, "1");
+      return true;
+    }
+    const had = window.sessionStorage.getItem(SESSION_FLAG) === "1";
+    window.sessionStorage.removeItem(SESSION_FLAG);
+    return had;
+  } catch {
+    return false;
+  }
+}
+
+/** Ruta de login tras un 401: con aviso de sesión vencida solo si la hubo. */
+export function loginPathAfter401(): string {
+  return sessionFlag("take") ? "/login/?vencida=1" : "/login/";
+}
+
 function defaultUnauthorized(): void {
   if (typeof window === "undefined") return;
   if (window.location.pathname.startsWith("/login")) return;
   // Recarga completa a propósito: descarta todo el estado en memoria de la sesión.
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.assign("/login/?vencida=1");
+  window.location.assign(loginPathAfter401());
 }
 
 let unauthorizedHandler: () => void = defaultUnauthorized;
@@ -250,6 +272,7 @@ const enc = encodeURIComponent;
 
 function rememberCsrf(me: Me): Me {
   csrfToken = me.csrf_token;
+  if (typeof window !== "undefined" && me.user.totp_enrolled) sessionFlag("set");
   return me;
 }
 
@@ -270,6 +293,7 @@ export const api = {
       await request<void>("POST", "/auth/logout", { skipAuthRedirect: true });
     } finally {
       csrfToken = null;
+      if (typeof window !== "undefined") sessionFlag("take");
     }
   },
 

@@ -1,7 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOST_ONLINE, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mockFetch";
-import { ApiError, api, getCsrfToken, isTotpError, setCsrfToken, setUnauthorizedHandler } from "./api";
+import { ApiError, api, getCsrfToken, isTotpError, loginPathAfter401, setCsrfToken, setUnauthorizedHandler } from "./api";
+
+describe("aviso de sesión vencida", () => {
+  beforeEach(() => window.sessionStorage.clear());
+
+  it("sin sesión previa en la pestaña, el 401 lleva a /login sin aviso", () => {
+    expect(loginPathAfter401()).toBe("/login/");
+  });
+
+  it("después de una sesión válida, el 401 avisa que venció (una sola vez)", async () => {
+    mockFetch({ "GET /api/v1/auth/me": { body: me("analyst") } });
+    await api.me();
+    expect(loginPathAfter401()).toBe("/login/?vencida=1");
+    expect(loginPathAfter401()).toBe("/login/");
+  });
+
+  it("salir no deja el aviso de sesión vencida", async () => {
+    mockFetch({ "GET /api/v1/auth/me": { body: me("analyst") }, "POST /api/v1/auth/logout": { status: 204 } });
+    await api.me();
+    await api.logout();
+    expect(loginPathAfter401()).toBe("/login/");
+  });
+});
 
 describe("cliente de API", () => {
   const onUnauthorized = vi.fn();
