@@ -123,7 +123,7 @@ func TestSessionLifecycleExpiryRevocationAndDeactivation(t *testing.T) {
 	}
 	mk := func(p domain.Principal, hash string, exp time.Time) {
 		t.Helper()
-		if err := st.CreateSession(ctx, acct(p), []byte(hash), "csrf-"+hash, exp); err != nil {
+		if err := st.CreateSession(ctx, acct(p), []byte(hash), "csrf-"+hash, exp, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestCreateUserIsTenantScopedAndAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(actions) != 2 || actions[0] != "user.create" || actions[1] != "user.create" {
-		t.Errorf("audit actions = %v, want [user.create user.create] (owner bootstrap + viewer)", actions)
+	if len(actions) != 3 || actions[0] != "user.create" || actions[1] != "owner_changed" || actions[2] != "user.create" {
+		t.Errorf("audit actions = %v, want [user.create owner_changed user.create]", actions)
 	}
 }

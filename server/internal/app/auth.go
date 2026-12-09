@@ -31,7 +31,7 @@ const (
 // Store is what the auth service needs from persistence.
 type Store interface {
 	LookupLogin(ctx context.Context, email string) (domain.Account, error)
-	CreateSession(ctx context.Context, a domain.Account, tokenHash []byte, csrf string, expires time.Time) error
+	CreateSession(ctx context.Context, a domain.Account, tokenHash []byte, csrf string, expires time.Time, totpPending bool) error
 	// LookupSession returns domain.ErrNotFound for unknown, expired or revoked
 	// sessions and for sessions of disabled users.
 	LookupSession(ctx context.Context, tokenHash []byte, now time.Time) (domain.Session, error)
@@ -143,7 +143,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token, csrf := randomToken(), randomToken()
 	expires := a.Now().Add(a.TTL)
-	if err := a.Store.CreateSession(r.Context(), acct, hashToken(token), csrf, expires); err != nil {
+	if err := a.Store.CreateSession(r.Context(), acct, hashToken(token), csrf, expires, false); err != nil {
 		slog.Error("create session", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return

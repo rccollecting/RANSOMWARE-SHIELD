@@ -9,6 +9,9 @@ import (
 // ErrNotFound hides whether a row does not exist or belongs to another tenant.
 var ErrNotFound = errors.New("not found")
 
+// ErrAlreadyEnrolled is returned when TOTP is already active for the user.
+var ErrAlreadyEnrolled = errors.New("totp already enrolled")
+
 // Role is a user role. platform_admin is outside any tenant's data.
 type Role string
 
@@ -71,22 +74,35 @@ type Account struct {
 	PasswordHash string
 	Role         Role
 	Disabled     bool
+	// TOTPSecretEnc is the sealed secret; empty until the user enrolls.
+	TOTPSecretEnc []byte
+	TOTPLastStep  int64 // last accepted step: a code works once
+	LockedUntil   *time.Time
+}
+
+// Principal returns the identity used for state changes on this account.
+func (a Account) Principal() Principal {
+	return Principal{UserID: a.UserID, TenantID: a.TenantID, Role: a.Role}
 }
 
 // Session is a valid (not expired, not revoked, user enabled) session.
 type Session struct {
 	ID        string
 	UserID    string
-	TenantID  string
+	TenantID  string // empty for platform_admin
+	Email     string
 	Role      Role
 	CSRFToken string
 	ExpiresAt time.Time
+	// TOTPPending: password was right but TOTP is not enrolled yet. Such a
+	// session can only enroll TOTP, never read data.
+	TOTPPending bool
 }
 
 // Principal is the authenticated caller of a request.
 type Principal struct {
 	UserID    string
-	TenantID  string
+	TenantID  string // empty for platform_admin
 	Role      Role
 	SessionID string
 }

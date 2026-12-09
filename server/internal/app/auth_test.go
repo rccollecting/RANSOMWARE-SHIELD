@@ -28,7 +28,7 @@ func (f *fakeStore) LookupLogin(_ context.Context, email string) (domain.Account
 	return domain.Account{}, domain.ErrNotFound
 }
 
-func (f *fakeStore) CreateSession(_ context.Context, a domain.Account, h []byte, csrf string, exp time.Time) error {
+func (f *fakeStore) CreateSession(_ context.Context, a domain.Account, h []byte, csrf string, exp time.Time, _ bool) error {
 	f.sessions[hex.EncodeToString(h)] = domain.Session{
 		ID: "s-" + a.UserID, UserID: a.UserID, TenantID: a.TenantID, Role: a.Role, CSRFToken: csrf, ExpiresAt: exp,
 	}
