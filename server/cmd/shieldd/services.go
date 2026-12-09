@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -97,11 +98,23 @@ func ingestCommand(ctx context.Context, cfg app.Config, getenv func(string) stri
 
 	links := &natsLinks{conns: map[string]*nats.Conn{}}
 	ingest := &app.Ingest{Store: &postgres.EventStore{DB: db}}
-	go superviseTenants(ctx, db, links, ingest, url, dir)
+	hb, err := heartbeatSettings(getenv)
+	if err != nil {
+		return err
+	}
+	control := &postgres.ControlStore{DB: db}
+	mk := func(tenant string, nc *nats.Conn) *natsx.Responder {
+		return &natsx.Responder{
+			Conn: nc, Tenant: tenant,
+			Heartbeats: &app.Heartbeats{Store: control, Now: time.Now, ServerIPs: hb.serverIPs},
+			Policy:     &app.PolicyServer{Store: control},
+		}
+	}
+	go superviseTenants(ctx, db, links, ingest, mk, url, dir)
 	return serveHealth(ctx, cfg.ListenAddr, app.AllReady(dbPinger{db}, links))
 }
 
-func superviseTenants(ctx context.Context, db *sql.DB, links *natsLinks, h natsx.EventHandler, url, dir string) {
+func superviseTenants(ctx context.Context, db *sql.DB, links *natsLinks, h natsx.EventHandler, mk func(string, *nats.Conn) *natsx.Responder, url, dir string) {
 	started := map[string]bool{}
 	for {
 		tenants, err := postgres.ListTenants(ctx, db)
@@ -127,6 +140,10 @@ func superviseTenants(ctx context.Context, db *sql.DB, links *natsLinks, h natsx
 			started[tenant] = true
 			runner := &natsx.IngestRunner{Conn: nc, Tenant: tenant, Handler: h, Delay: app.RetryDelay}
 			go func() { _ = runner.Run(ctx) }()
+			resp := mk(tenant, nc)
+			if err := resp.Start(); err != nil {
+				slog.Error("ingest: responders", "tenant", tenant, "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -134,4 +151,58 @@ func superviseTenants(ctx context.Context, db *sql.DB, links *natsLinks, h natsx
 		case <-time.After(tenantRescan):
 		}
 	}
+}
+
+type hbSettings struct {
+	interval  time.Duration
+	missLimit int
+	serverIPs []string
+}
+
+// heartbeatSettings reads SHIELD_HEARTBEAT_SECONDS (default 15),
+// SHIELD_HEARTBEAT_MISS_LIMIT (default 4) and SHIELD_PUBLIC_IPS.
+func heartbeatSettings(getenv func(string) string) (hbSettings, error) {
+	s := hbSettings{interval: 15 * time.Second, missLimit: app.DefaultHeartbeatMissLimit}
+	if v := getenv("SHIELD_HEARTBEAT_SECONDS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return s, errors.New("SHIELD_HEARTBEAT_SECONDS must be a positive number of seconds")
+		}
+		s.interval = time.Duration(n) * time.Second
+	}
+	if v := getenv("SHIELD_HEARTBEAT_MISS_LIMIT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return s, errors.New("SHIELD_HEARTBEAT_MISS_LIMIT must be a positive number")
+		}
+		s.missLimit = n
+	}
+	ips, err := app.ParseIPList(getenv("SHIELD_PUBLIC_IPS"))
+	if err != nil {
+		return s, fmt.Errorf("SHIELD_PUBLIC_IPS: %w", err)
+	}
+	s.serverIPs = ips
+	return s, nil
+}
+
+// workerCommand runs the periodic jobs for every tenant and serves health.
+func workerCommand(ctx context.Context, cfg app.Config, getenv func(string) string) error {
+	hb, err := heartbeatSettings(getenv)
+	if err != nil {
+		return err
+	}
+	db, err := openAppDB(cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	store := &postgres.ControlStore{DB: db}
+	w := &app.Worker{
+		Tenants:  func(ctx context.Context) ([]string, error) { return postgres.ListTenants(ctx, db) },
+		Jobs:     []app.Job{app.HeartbeatLostJob(store, hb.interval, hb.missLimit)},
+		Now:      time.Now,
+		Interval: hb.interval,
+	}
+	go w.Run(ctx)
+	return serveHealth(ctx, cfg.ListenAddr, dbPinger{db})
 }
