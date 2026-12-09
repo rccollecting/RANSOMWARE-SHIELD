@@ -75,3 +75,7 @@ desktop.ini
 !deploy/secrets/
 deploy/secrets/*
 !deploy/secrets/README.md
+
+# ── Herramientas locales de agentes de IA ──────────────────────
+.claude/worktrees/
+.claude/settings.local.json
