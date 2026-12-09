@@ -41,6 +41,10 @@ var seedSQL = map[string]func(t, host, inc string) string{
 	"incidents": func(t, h, _ string) string {
 		return fmt.Sprintf(`INSERT INTO incidents (tenant_id, host_id, state) VALUES ('%s', '%s', 'open')`, t, h)
 	},
+	"sessions": func(t, _, _ string) string {
+		return fmt.Sprintf(`WITH u AS (INSERT INTO users (tenant_id, email, password_hash, role) VALUES ('%[1]s', 's-%[1]s@x.test', 'h', 'viewer') RETURNING id)
+INSERT INTO sessions (tenant_id, user_id, token_hash, csrf_token, expires_at) SELECT '%[1]s', id, decode(replace('%[1]s','-',''),'hex'), 'c', now() FROM u`, t)
+	},
 	"audit_log": func(t, _, _ string) string {
 		return fmt.Sprintf(`INSERT INTO audit_log (tenant_id, seq, action, target, prev_hash, hash) VALUES ('%s', 1, 'seed', 'x', '\x00', '\x01')`, t)
 	},

@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"ransomware-shield/server/internal/domain"
 )
 
 // Tx is the transaction handed to callbacks.
@@ -16,7 +18,7 @@ var (
 	// ErrInvalidTenant is returned when the tenant id is not a canonical lowercase uuid.
 	ErrInvalidTenant = errors.New("invalid tenant id")
 	// ErrNotFound hides whether a row does not exist or belongs to another tenant.
-	ErrNotFound = errors.New("not found")
+	ErrNotFound = domain.ErrNotFound
 )
 
 // ValidTenantID reports whether s is a canonical lowercase uuid
