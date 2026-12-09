@@ -91,6 +91,10 @@ type FileParser struct {
 // NewFileParser returns an empty parser.
 func NewFileParser() *FileParser { return newFileParserCap(maxTrackedObjects) }
 
+// NewFileParserWithCapacity returns a parser whose path caches hold capacity
+// entries each, for tests and tuning.
+func NewFileParserWithCapacity(capacity int) *FileParser { return newFileParserCap(capacity) }
+
 func newFileParserCap(capacity int) *FileParser {
 	p := &FileParser{byObject: newPathCache(capacity), byKey: newPathCache(capacity)}
 	p.pressureStep = uint64(max(capacity/2, 1))
