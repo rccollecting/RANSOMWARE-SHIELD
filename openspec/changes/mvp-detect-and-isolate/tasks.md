@@ -570,7 +570,7 @@ Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos
 - [x] 1.34.4 Dockerfile de `shieldd`
 - [x] 1.34.5 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz` (solo CI; en local se validó `config -q`; workflow `deploy.yml`)
 - [x] 1.34.6 Test: con `SHIELD_ENV=production` y la master key como variable de entorno, el contenedor `api` no arranca (1.9b) (solo CI: `deploy/test/prod-refuses-env-secret.sh`, necesita la imagen)
-- [ ] 1.34.7 `shieldd healthcheck` (GET `/healthz` en `SHIELD_LISTEN_ADDR`; la imagen distroless no tiene shell ni curl) y `/healthz` también en `ingest` y `worker`
+- [x] 1.34.7 `shieldd healthcheck` (GET `/healthz` en `SHIELD_LISTEN_ADDR`; la imagen distroless no tiene shell ni curl) y `/healthz` también en `ingest` y `worker`
 - [ ] 1.34.8 `app.Load` exige `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`: `api`, `ingest` y `worker` no montan la contraseña del dueño de la base
 - [ ] 1.34.9 Generar en el bootstrap los archivos públicos de NATS en `deploy/nats/auth/` (JWT del operador y cuenta de sistema, `RenderServerFiles`)
 - [x] 1.34.10 `output: 'standalone'` en `web/next.config.ts` para la imagen `web`
