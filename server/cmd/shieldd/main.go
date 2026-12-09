@@ -30,10 +30,10 @@ func main() {
 
 func run(args []string, getenv func(string) string) error {
 	if len(args) == 0 {
-		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|doctor|tenant|user|healthcheck")
+		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|doctor|secrets|tenant|user|healthcheck")
 	}
 	switch args[0] {
-	case "api", "migrate", "tenant", "user", "ingest", "worker":
+	case "api", "migrate", "tenant", "user", "ingest", "worker", "secrets":
 	case "healthcheck":
 		return healthcheckCommand(getenv)
 	case "pki":
@@ -41,7 +41,7 @@ func run(args []string, getenv func(string) string) error {
 	case "doctor":
 		return doctorCommand(os.Stdout, getenv)
 	default:
-		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|doctor|tenant|user|healthcheck)", args[0])
+		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|doctor|secrets|tenant|user|healthcheck)", args[0])
 	}
 
 	cfg, err := app.Load(getenv)
@@ -63,6 +63,8 @@ func run(args []string, getenv func(string) string) error {
 		return ingestCommand(ctx, cfg, getenv)
 	case "worker":
 		return workerCommand(ctx, cfg, getenv)
+	case "secrets":
+		return secretsCommand(ctx, cfg, args[1:])
 	}
 	return serve(ctx, cfg)
 }
