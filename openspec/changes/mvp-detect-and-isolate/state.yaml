@@ -7,8 +7,8 @@ updated: 2026-12-08
 phases:
   explore: done
   proposal: done
-  spec: pending
-  design: pending
+  spec: done
+  design: done
   tasks: pending
   apply: pending
   verify: pending

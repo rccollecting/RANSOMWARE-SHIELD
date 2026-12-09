@@ -1,0 +1,638 @@
+# Design: MVP detectar y aislar (`mvp-detect-and-isolate`)
+
+Fecha: 2026-12-08. Entradas: `proposal.md`, `exploration.md`, `openspec/config.yaml`.
+Leyenda: [V] verificado hoy en fuente web (ver §16). [NV] sin verificar: confirmar antes o durante la implementación.
+
+## 0. La respuesta primero
+
+| Tema | Decisión |
+|---|---|
+| Forma | Monorepo. Agente y servidor en Go con puertos y adaptadores (hexagonal). El dominio (score, decisión, incidentes) es Go puro y se testea en Linux sin Windows |
+| Detección | Sensores en el agente: canarios, ETW (wrapper propio sin CGO), Event Log (Defender, SCM) y sondas de estado (shadow copies) |
+| Score | `p = severidad × confianza × decaimiento`, noisy-OR con tope por tipo de señal: una sola señal ruidosa no llega a Critical, el canario sí |
+| Aislamiento | WFP con `github.com/tailscale/wf`: proveedor y sublayer propios, filtros persistentes + boot-time. Etapa 1 corta SMB saliente, etapa 2 aísla todo. Permit al servidor por app-id + IP:443 |
+| Canal del agente | `wss://agents.<dominio>` por 443, mTLS terminado en Caddy, NATS con una cuenta por tenant (JWT + nkey) |
+| Plano de control | Un binario Go (`shieldd api / ingest / worker`), NATS JetStream, Postgres con RLS forzada, Caddy. Todo en `docker compose` sobre un Linux |
+| Confianza | Todo lo que manda el servidor (política, comandos, kill switch, bundle de intel) va firmado con Ed25519. El agente lo verifica, también al leerlo de su caché |
+| Humano en el circuito | Aprobación móvil con challenge de un solo uso, firmado con clave P-256 atada a biometría. El timeout escala, nunca aísla |
+| Reporte | Plantilla inmediata. Narrativa Claude asíncrona, opt-in, sin herramientas, salida JSON con esquema, modelo configurable (default `claude-opus-5-5`) |
+| Tests | `go test` (unit en cualquier SO, integración Windows con tag), testcontainers para Postgres y NATS, Vitest, Jest, Playwright, laboratorio Hyper-V con simulador propio `ransim` |
+
+## 1. Enfoque técnico
+
+Edge-first, como pide el proposal: el agente detecta, puntúa y decide con la última política firmada que tiene en caché. El servidor agrega, guarda, notifica y gestiona aprobaciones, pero nunca está en el camino caliente. El LLM vive solo en el worker de reportes.
+
+- **Entrega 1** construye sensores, score, modo sombra, enrolamiento, servidor, RLS y web mínima.
+- **Entrega 2** conecta el ejecutor de respuesta (WFP, kill), kill switch, mobile, feed y narrativa. Todo detrás de flags apagados por defecto.
+
+## 2. Topología de despliegue
+
+```
+ Sitio del cliente                         Internet         Servidor Linux (docker compose)
+ +---------------------------+                              +---------------------------------------+
+ | Windows 10/11, Server 2016+|  443 wss + mTLS             | caddy :443 / :80 (ACME)               |
+ |  ShieldAgent (SYSTEM)     |----------------------------->|  agents.<dom>: cert de cliente oblig. |
+ |  ShieldWatchdog           |  443 https + mTLS (intel,    |     /nats -> nats (websocket)         |
+ |  C:\ProgramData\...       |   renovación de cert)        |     /v1/* -> api                      |
+ +---------------------------+                              |  app.<dom>: TLS normal                |
+ Navegador / App Expo ------ 443 https (app.<dom>) -------->|     /api/* -> api   /* -> web         |
+                                                            | api | ingest | worker  (shieldd)      |
+ FCM / APNs <------------- worker (push) -------------------| nats (JetStream, cuenta por tenant)   |
+ abuse.ch, Anthropic API <- worker (salida, opcional) ------| postgres (solo red interna)           |
+                                                            | pg-backup (pg_dump diario)            |
+                                                            +---------------------------------------+
+```
+
+| Flujo | Origen a destino | Puerto | Autenticación |
+|---|---|---|---|
+| Canal del agente | agente a caddy a nats (websocket) | 443 | mTLS (CA de agentes) + JWT/nkey de NATS |
+| Enrolamiento | agente a `app.<dom>/api/v1/agent/enroll` | 443 | token de un solo uso |
+| Bundles de intel, renovación de cert | agente a `agents.<dom>/v1/*` | 443 | mTLS |
+| Web y mobile | navegador/app a `app.<dom>` | 443 | sesión + TOTP; firma de dispositivo para aprobar |
+| Push | worker a FCM HTTP v1 / APNs | 443 saliente | cuenta de servicio / clave .p8 |
+
+**Cómo encuentra el agente al servidor**: configuración explícita, sin auto-discovery. El instalador recibe `SERVER_URL` (y `SERVER_CA_PIN` opcional si en el piloto el TLS es autofirmado). El enrolamiento devuelve `agents_url` y `server_ips`. En cada heartbeat el agente refresca `server_ips` (unión de lo que informa el servidor vía `SHIELD_PUBLIC_IPS` y su propia resolución DNS) y lo guarda: el permit WFP usa esa lista porque, aislado, no hay DNS. Requisito: IP pública estable para `agents.<dom>` y sin CDN delante.
+
+**Desarrollo en Windows, despliegue en Linux**: el agente compila con `GOOS=windows` sin CGO desde cualquier SO. El servidor corre local con Docker Desktop usando `deploy/docker-compose.yml` + `deploy/docker-compose.dev.yml` (el nombre no es `override` porque `.gitignore` ya ignora `docker-compose.override.yml`).
+
+### Variables de `deploy/.env.example`
+
+| Variable | Uso |
+|---|---|
+| `SHIELD_APP_DOMAIN`, `SHIELD_AGENTS_DOMAIN`, `ACME_EMAIL` | Caddy y URLs públicas |
+| `SHIELD_PUBLIC_IPS` | IPs que los agentes siguen permitiendo estando aislados |
+| `POSTGRES_PASSWORD`, `SHIELD_DB_APP_PASSWORD` | roles `shield_owner` y `shield_app` |
+| `SHIELD_MASTER_KEY` | 32 bytes base64: cifra en reposo claves de firma, CA y secretos |
+| `SHIELD_SECRETS_DIR` | `/run/secrets`, montado desde `deploy/secrets/` (ya ignorado por git) |
+| `SHIELD_HEARTBEAT_SECONDS` | default 15 |
+| `PUSH_FCM_CREDENTIALS_FILE`, `PUSH_APNS_KEY_FILE`, `PUSH_APNS_KEY_ID`, `PUSH_APNS_TEAM_ID`, `PUSH_APNS_TOPIC`, `PUSH_APNS_ENV` | push (E2) |
+| `FEED_ENABLED=false`, `ABUSECH_AUTH_KEY` | feed (E2) |
+| `LLM_ENABLED=false`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL=claude-opus-5-5` | narrativa (E2) |
+| `BACKUP_CRON`, `BACKUP_RETENTION_DAYS=14`, `BACKUP_OFFSITE_URL` (opcional) | backup |
+
+**Backup**: `pg-backup` corre `pg_dump -Fc` diario a un volumen, retención 14 días, copia offsite opcional. RPO de 24 h en el MVP. Igual de crítico: respaldar `deploy/secrets/` (CA, claves de firma, operador NATS) fuera del servidor. Si se pierden, hay que re-enrolar todos los agentes. Restore en `docs/runbooks/restore.md`.
+
+## 3. Repo y límites de módulos
+
+```
+agent/                      módulo Go (Windows)
+  cmd/shield-agent/         servicio + CLI (breakglass, status, uninstall)
+  cmd/shield-watchdog/
+  internal/domain/          señal, score, decisión, política, allowlist (PURO)
+  internal/app/             pipeline y casos de uso
+  internal/ports/           interfaces
+  internal/adapters/
+    windows/{etw,wfp,evtlog,canary,vss,proc,svc}/   //go:build windows
+    natsx/  store/ (bbolt)  fake/ (dobles en memoria)
+  packaging/msi/            instalador (no "build/": está en .gitignore)
+  testdata/traces/          trazas JSONL para replay (no "samples/": está en .gitignore)
+server/                     módulo Go (Linux)
+  cmd/shieldd/              api | ingest | worker | migrate | pki
+  internal/{domain,app,ports,adapters}/   adapters: postgres, natsx, pki, push, claude, abusech
+  migrations/               SQL (goose) con RLS
+contracts/                  openapi/shield.v1.yaml, gen/go, gen/ts
+web/                        Next.js (App Router, TS)
+mobile/                     Expo (dev build, TS)
+tools/ransim/               simulador de cifrado para laboratorio (Go)
+lab/                        escenarios PowerShell en Hyper-V
+deploy/                     compose, .env.example, caddy/, nats/, backup/
+docs/                       instalación y runbooks en español
+go.work                     une agent, server, contracts/gen/go
+pnpm-workspace.yaml         web, mobile, contracts/gen/ts
+```
+
+Reglas de dependencia (las controla un test de arquitectura sobre `go list -deps`):
+- `domain` solo importa stdlib. Nada de `adapters` ni `golang.org/x/sys/windows`.
+- `app` depende de `domain` y `ports`. `adapters` implementa `ports`.
+- `agent` y `server` no se importan entre sí. Solo comparten `contracts/gen/go`.
+
+## 4. Agente
+
+### 4.1 Pipeline
+
+```
+sensores (goroutines) --Signal--> enriquecedor (PID -> imagen, hash, firmante, allowlist; con caché)
+  --> motor de score (puro, 1 goroutine) --Assessment--> decisor (puro: política, perfil, modo, kill switch)
+  --> ejecutor (kill / WFP)    y    outbox bbolt --> NATS (cuando hay red)
+```
+
+Sin I/O de red en el camino caliente. El enriquecedor calcula hash y firmante cuando arranca cada proceso (y al iniciar el agente, para los procesos ya vivos). Así, el chequeo de allowlist ante un canario es una lectura de caché. Si falta el dato: timeout de 300 ms y se sigue como "no permitido".
+
+### 4.2 Sensores
+
+| Sensor | Fuente | Señales | Entrega |
+|---|---|---|---|
+| Canarios | Señuelos docx/xlsx/pdf válidos, nombres `!0...` rotados cada 30 días, atributo `NOT_CONTENT_INDEXED`. En Documentos, Escritorio e Imágenes de cada perfil, raíz de volúmenes y raíz de shares locales. PID por ETW Kernel-File; respaldo `ReadDirectoryChangesW` (sin PID) y verificación de hash cada 60 s | `canary_modified` (escritura, renombre, borrado; leer NO dispara) | E1 |
+| Actividad de archivos | ETW `Microsoft-Windows-Kernel-File` {EDD08927-9CC4-4E65-B970-C2560FB5C289} [V GUID], solo keywords de create/write/rename/delete [NV keywords e IDs]. Agregado por PID en ventanas de 10 s | `mass_file_modification`, `extension_change_burst`, `ransom_note_created` | E1 |
+| Procesos | ETW `Microsoft-Windows-Kernel-Process` [NV GUID y campos]. Línea de comandos leída al inicio con `NtQueryInformationProcess` [NV carrera con procesos cortos]; 4688 de Security si el cliente ya audita línea de comandos | `shadow_copy_delete_cmd`, `bcdedit_recovery_disabled`, `backup_catalog_delete_cmd`; hash para `intel_hash_match` (E2) | E1 |
+| Estado de recuperación | Sonda WMI `Win32_ShadowCopy` cada 30 s; eventos SCM 7036/7040/7045 [NV] sobre una lista de servicios de backup y AV | `shadow_copy_count_drop`, `backup_service_stopped` | E1 |
+| Defender | `EvtSubscribe` a `Microsoft-Windows-Windows Defender/Operational`: 1116/1117 [V secundaria], 1123/1124 CFA [V], 5001 [V secundaria], 5007 [V] | `defender_detection`, `defender_cfa_block`, `defender_tamper` | E1 |
+| Tamper | watchdog, SCM, reconciliación de WFP, sesión ETW caída | `agent_tamper` | E1 |
+
+- **Shares**: si un canario de un share lo modifica `System` (PID 4), el atacante es REMOTO. Ese host (casi siempre `protegido`) no se aísla por eso. Emite `canary_share_remote`, intenta identificar la IP cliente (log `Microsoft-Windows-SMBServer` [NV]) y en E2 bloquea SMB entrante solo desde esa IP. El servidor le pasa la atribución al host origen si está enrolado.
+- **ETW**: sesión en tiempo real propia (`RansomwareShield-RT`) con `FlushTimer` de 1 s, dentro del presupuesto de p95 ≤ 2 s [NV latencia real]. Si la sesión muere, el agente la recrea y emite `agent_tamper`.
+
+### 4.3 Score
+
+1. Por señal `i`: `p_i = severidad × confianza × 0.5^(edad / H)`, con `H = 60 s`. Se descarta lo más viejo que `W = 300 s`.
+2. Por tipo `k`: `P_k = min(tope_k, 1 − Π(1 − p_i))`.
+3. Host: `score = round(100 × (1 − Π_k (1 − P_k)))`.
+4. Disparo directo: `canary_modified` de un proceso no permitido da `score = 100`, sin topes.
+
+El tope por tipo es la regla de **corroboración**: un sensor ruidoso solo (por ejemplo, renombres masivos de una app de fotos) llega como mucho a High y pide humano. Para Critical hacen falta dos tipos independientes o un canario.
+
+Pesos por defecto (viajan en la política y se calibran en sombra):
+
+| Señal | Sev. | Conf. | p | Tope del tipo |
+|---|---|---|---|---|
+| `canary_modified` | 1.0 | 1.0 | 1.0 | directo (100) |
+| `shadow_copy_delete_cmd` | 0.9 | 0.8 | 0.72 | 0.80 |
+| `backup_catalog_delete_cmd` (wbadmin) | 0.9 | 0.8 | 0.72 | 0.80 |
+| `bcdedit_recovery_disabled` | 0.8 | 0.8 | 0.64 | 0.70 |
+| `shadow_copy_count_drop` | 0.8 | 0.7 | 0.56 | 0.70 |
+| `extension_change_burst` (≥ 50 renombres a la misma extensión nueva en 10 s) | 0.9 | 0.7 | 0.63 | 0.80 |
+| `mass_file_modification` (≥ 200 escrituras o renombres en ≥ 5 carpetas en 10 s) | 0.8 | 0.6 | 0.48 | 0.75 |
+| `ransom_note_created` (mismo nombre en ≥ 5 carpetas o patrón conocido) | 0.8 | 0.7 | 0.56 | 0.70 |
+| `defender_detection` (familia ransomware / otra) | 0.9 / 0.5 | 0.8 / 0.7 | 0.72 / 0.35 | 0.80 |
+| `defender_cfa_block` / audit | 0.7 / 0.5 | 0.6 | 0.42 / 0.30 | 0.70 |
+| `defender_tamper` (5001, exclusión nueva en 5007) | 0.7 | 0.6 | 0.42 | 0.60 |
+| `backup_service_stopped` | 0.6 | 0.6 | 0.36 | 0.60 |
+| `agent_tamper` | 0.7 | 0.7 | 0.49 | 0.60 |
+| `intel_hash_match` (E2) | 0.9 | 0.85 | 0.765 | 0.85 |
+
+Ejemplos: `vssadmin delete` + escritura masiva = 85 (High). Sumale ráfaga de extensión = 95 (Critical). Hash del feed solo = 77 (High); con cualquier comportamiento, Critical.
+
+- **Umbrales**: High ≥ 70, Critical ≥ 90 (en la política).
+- **Histéresis**: bajar de nivel exige `score < umbral − 10` durante 120 s. Se emiten decisiones solo en cambios de nivel.
+- **Allowlist**: por SHA-256, o por firmante Authenticode verificado (`WinVerifyTrust`) + ruta. Ruta sola NO se acepta. Señal de proceso permitido = `p = 0` y queda en el log. Límite honesto: inyectar código en un proceso permitido evade esto.
+
+### 4.4 Decisión y respuesta (función pura `Decide`)
+
+| Nivel | Host normal, modo enforce | Host `protegido` (S3) | Modo sombra o kill switch activo |
+|---|---|---|---|
+| High (70 a 89) | incidente + aprobación humana. Sin acción de red | igual | registra "habría pedido aprobación" (el incidente igual se crea) |
+| Critical (≥ 90) | 1) matar el árbol del PID atribuido, 2) etapa 1: SMB saliente, 3) etapa 2: aislamiento total | 1) matar proceso, 2) etapa 1: SMB saliente, 3) pedir aprobación humana para el aislamiento total | registra "habría hecho: ..." |
+| Comando humano firmado (aislar o liberar) | se ejecuta | se ejecuta | se ejecuta: el kill switch apaga lo AUTOMÁTICO, no lo manual |
+
+- Nunca se matan procesos críticos (System, smss, csrss, wininit, services, lsass, winlogon), ni procesos permitidos, ni sin atribución.
+- Auto-respuesta apagada por defecto: `policy.response.auto_enabled=false` hasta que el tenant la active después de calibrar en sombra.
+
+### 4.5 Aislamiento WFP
+
+Librería `github.com/tailscale/wf` [V BSD-3, en producción en Tailscale, API inestable]. Sesión NO dinámica (las dinámicas borran sus filtros al cerrarse). Proveedor y sublayer propios, con GUID fijo y persistentes.
+
+| Filtro | Capas | Condición | Acción | Peso | Etapa |
+|---|---|---|---|---|---|
+| F1 | ALE_AUTH_CONNECT v4/v6 | TCP, puerto remoto 445 o 139 | block | 10 | 1 |
+| F2 | ALE_AUTH_CONNECT + ALE_AUTH_RECV_ACCEPT v4/v6 | todo | block | 1 | 2 |
+| F3 | ALE_AUTH_CONNECT v4/v6 | app-id del agente + IP remota en `server_ips` + TCP 443 | permit duro (limpia el derecho de acción) [NV] | 15 | 2 |
+| F4 | ambas | loopback | permit | 15 | 2 |
+| F5 | ambas | DHCP: UDP 67/68 (v4), 546/547 (v6) | permit | 15 | 2 |
+| F6 | ambas | IP remota en `mgmt_ips` (opcional) | permit | 15 | 2 |
+
+- **Persistencia**: todos con flag persistente + copia boot-time para cubrir el arranque antes del BFE [NV semántica exacta]. Matar el agente o reiniciar no levanta el aislamiento.
+- **Etapas separadas**: cada una es su propia operación. Si falla la 2, la 1 queda puesta.
+- **Conexiones ya abiertas**: los filtros ALE autorizan conexiones nuevas. Se cuenta con la reautorización de WFP al cambiar la política [NV] y además se resetean las sesiones TCP 445/139 IPv4 con `SetTcpEntry` [NV]. Test de laboratorio obligatorio: una sesión SMB abierta se corta en ≤ 1 s.
+- **DHCP permitido** para que el host no pierda la IP (y con ella el canal) en aislamientos largos.
+- **Estado local** en bbolt: `none -> smb_cut -> isolated -> releasing -> none`. Al iniciar, reconcilia: si el estado dice aislado y faltan filtros, los reaplica y emite `agent_tamper`. Si hay filtros y se perdió el estado, los mantiene (falla cerrada) y reporta "aislado huérfano".
+- **Liberación**: solo con comando `release` firmado por el servidor, o break-glass. Borra todos los filtros cuyo proveedor es el nuestro.
+- **Break-glass offline**: `shield-agent breakglass` (admin local) muestra un challenge corto ligado a `host_id + isolation_id`. El admin obtiene el código en la web (o con el sobre de recuperación del tenant) = HMAC-SHA256(secreto de break-glass del host, challenge) truncado a 10 dígitos. El secreto se entrega al enrolar y se guarda cifrado con DPAPI de máquina. El uso se audita y se sube al reconectar. Límite honesto: un atacante con SYSTEM puede borrar filtros igual. Break-glass es usabilidad y auditoría, no una barrera contra un admin.
+- **Desinstalar** borra filtros, sublayer y proveedor. Remoción manual documentada en `docs/runbooks/break-glass.md`. `netsh advfirewall` queda solo como procedimiento manual, nunca automático.
+
+### 4.6 Política, firmas y anti-replay
+
+Sobre firmado. Se firman los bytes exactos, así no hace falta canonicalizar JSON:
+
+```json
+{"kid":"tenant-<id>-2026-12","payload":"<base64 del JSON>","sig":"<base64 Ed25519>"}
+```
+
+- `payload` lleva `kind` (`policy|command|killswitch|intel`), `tenant_id`, `target` (agent id o `*`), `seq` monotónico, `issued_at`, `expires_at` y `body`. Los comandos vencen a los 10 min, con tolerancia de reloj de ±5 min corregida con la hora que manda el heartbeat.
+- El agente fija la clave pública del tenant al enrolar (y la de plataforma, para intel). Rechaza firma inválida, `seq` menor o igual al último aplicado, vencidos y otro tenant.
+- La política cacheada se re-verifica al cargarla. Si no verifica, el agente arranca en sombra con defaults embebidos.
+- Política v1: `version`, `mode` (`shadow|enforce`), `response.auto_enabled`, `thresholds`, `weights`, `decay`, `allowlist`, `canaries`, `host_overrides.protected`, `server_ips`, `mgmt_ips`, `heartbeat_seconds`, `killswitch_epoch`.
+
+### 4.7 Tamper y watchdog
+
+- Dos servicios LocalSystem (`ShieldAgent`, `ShieldWatchdog`) que se vigilan por named pipe cada 5 s y se reinician entre sí. Acciones de recuperación del SCM y DACL del servicio que niega stop a quien no sea SYSTEM.
+- Binarios en `C:\Program Files\RansomwareShield\`, datos en `C:\ProgramData\RansomwareShield\`, ACL SYSTEM y Administrators.
+- Claves del agente (cert TLS P-256, seed nkey) cifradas con DPAPI de máquina. TPM queda para una fase posterior.
+- Heartbeat perdido de un host sano: el servidor abre un incidente `heartbeat_lost` (señal del lado servidor, no del score local).
+
+## 5. Plano de control
+
+### 5.1 Servicios (`shieldd`, una sola imagen)
+
+| Proceso | Qué hace |
+|---|---|
+| `api` | REST (OpenAPI) para web y mobile, enrolamiento, rutas de agente con mTLS (intel, renovación), políticas, kill switch |
+| `ingest` | consumidores JetStream por tenant, valida esquema, escribe Postgres, máquina de estados de incidentes, responde `hb.*` y `rpc.*` |
+| `worker` | jobs (push, reporte, narrativa), timers de escalamiento (poll a Postgres cada 10 s), cron (feed, particiones, certificados, hosts mudos) |
+| `migrate`, `pki` | migraciones con goose; bootstrap de CA y claves (`shieldd pki init`) |
+
+Procesos sin estado: se pueden replicar más adelante.
+
+### 5.2 NATS JetStream
+
+Modo operador: una cuenta por tenant + una cuenta `SHIELD` para jobs internos [NV detalle del resolver; alternativa: auth callout]. Al enrolar, el servidor firma un JWT de usuario para la nkey pública del agente, con permisos solo sobre sus propios subjects. El ingest tiene un usuario de servicio por cuenta.
+
+| Subject (cuenta del tenant) | Sentido | Tipo | Contenido |
+|---|---|---|---|
+| `evt.<agent>.signal` | agente a servidor | stream `EVENTS` | lote de señales normalizadas |
+| `evt.<agent>.decision` | agente a servidor | `EVENTS` | cambio de nivel, contribuyentes, acciones o "habría" |
+| `evt.<agent>.response` | agente a servidor | `EVENTS` | resultado (killed, smb_cut, isolated, released) |
+| `evt.<agent>.audit` | agente a servidor | `EVENTS` | auditoría local (break-glass, tamper) |
+| `hb.<agent>` | agente a servidor | request/reply | heartbeat; responde `server_time`, `policy_version`, `killswitch_epoch`, `pending_cmds`, `server_ips` |
+| `rpc.policy.get`, `rpc.cmd.pending`, `rpc.cert.renew` | agente a servidor | request/reply | sobres firmados |
+| `cmd.<agent>` | servidor a agente | core | "nudge": hay algo nuevo, andá a buscarlo |
+| `ctl.broadcast` | servidor a todos | core | `policy_version` y `killswitch_epoch` firmados |
+
+- `EVENTS`: en archivo, `max_age` 7 días, `max_bytes` 1 GB por tenant, ventana de duplicados de 2 min con `Nats-Msg-Id` = UUID del evento (el outbox reintenta sin duplicar). Consumidor `ingest` durable, ack explícito, `max_deliver` 10.
+- `JOBS` (cuenta `SHIELD`): work-queue `jobs.push`, `jobs.report`, `jobs.narrative`, `jobs.feed`. Postgres es la fuente de verdad; NATS solo despierta al worker.
+- Los comandos viven en Postgres y el agente los PIDE (por nudge, heartbeat o reconexión). Un agente offline nunca pierde un `release`.
+
+### 5.3 Postgres
+
+| Tabla | Notas |
+|---|---|
+| `tenants` | `llm_optin` (false), `mode`, `auto_response_enabled` |
+| `users` | email, `password_hash` (argon2id), `totp_secret_enc`, `role` |
+| `mobile_devices` | `user_id`, `public_key` (P-256 SPKI), `push_token_enc`, `platform`, `revoked_at` |
+| `hosts` | `protected`, `mode`, `isolation_state`, `last_seen_at`, `policy_version_applied`, `cert_serial`, `nats_user_pub` |
+| `enrollment_tokens` | `token_hash`, `expires_at`, `used_at` (consumo atómico) |
+| `policies` | PK `(tenant_id, version)`, `body`, `signature` |
+| `allowlist_entries` | `scope` (tenant/host), `kind` (sha256/signer), `reason`, `expires_at` |
+| `signals`, `decisions` | particionadas por mes sobre `ts`, retención 90 días |
+| `incidents`, `incident_events` | estados `open, awaiting_approval, contained, resolved, false_positive` |
+| `approvals`, `approval_challenges` | `escalate_at`, `escalated_at`, `nonce`, `expires_at`, `used_at` |
+| `commands` | `kind`, `seq`, sobre firmado, `delivered_at`, `acked_at`, `result` |
+| `reports` | `kind` (template/narrative), `model`, `body` |
+| `killswitches` | `scope` (global/tenant/host), `epoch`, `active` |
+| `audit_log` | append-only, encadenado por hash (`prev_hash`, `hash`) |
+| `intel_bundles` | global, sin `tenant_id`, solo lectura para el rol de la app |
+
+RLS en todas las tablas con `tenant_id` (patrón no obvio):
+
+```sql
+ALTER TABLE incidents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE incidents FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON incidents
+  USING      (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+-- en cada request, dentro de una transacción explícita:
+SELECT set_config('app.tenant_id', $1, true);  -- true = local a la transacción
+```
+
+- Roles: `shield_owner` (migraciones, dueño de las tablas) y `shield_app` (DML, sin `BYPASSRLS`). Sin `app.tenant_id` la política devuelve cero filas: falla cerrada.
+- Pool de conexiones: el tenant se setea SIEMPRE dentro de la transacción, nunca a nivel sesión, para que una conexión reciclada no arrastre otro tenant.
+- Trabajos entre tenants (escalamientos, feed): una función `SECURITY DEFINER` devuelve solo `(tenant_id, id)` pendientes; cada ítem se procesa después dentro del contexto de su tenant.
+- `audit_log`: `REVOKE UPDATE, DELETE` a `shield_app` + trigger que rechaza ambos.
+
+### 5.4 Enrolamiento y PKI
+
+- **PKI**: CA raíz de plataforma (creada por `shieldd pki init`, guardada fuera de línea) y CA emisora de agentes (online, clave cifrada con `SHIELD_MASTER_KEY`). Cert de agente de 30 días, SAN URI `urn:shield:tenant:<t>:agent:<a>`, renovación a los 2/3 por `rpc.cert.renew`.
+- **Token**: lo genera un `owner` en la web. Un solo uso, TTL 72 h, guardado como hash. Para despliegues masivos, la web genera un lote de N tokens de un solo uso (CSV) para el script de instalación.
+- **Claves**: se generan en el host y nunca salen. Flujo completo en §9.4.
+
+### 5.5 Política y kill switch
+
+- **Política**: el `owner` la edita en la web. La API valida, crea la versión N+1 firmada y publica `ctl.broadcast`. El agente la pide, verifica, aplica atómicamente y reporta `policy_version_applied` en el heartbeat. La web muestra el avance. Rollback = publicar una versión nueva con el cuerpo anterior.
+- **Kill switch** (global, tenant u host): sube `killswitch_epoch` firmado y publica `ctl.broadcast` en cada cuenta afectada (global = todas). El heartbeat de 15 s es la red de seguridad: peor caso cerca de 15 s + reintento, dentro de los 60 s.
+  - El modo efectivo pasa a sombra. NO libera hosts aislados.
+  - La web marca los agentes que no confirman en 60 s.
+  - Un agente offline sigue con su última política: es la contracara de edge-first y queda documentada.
+
+## 6. Feed de threat intel (E2)
+
+| Aspecto | Decisión |
+|---|---|
+| Fuente | MalwareBazaar. Auth-Key gratuita de `auth.abuse.ch`, obligatoria desde 2025-06-30, en el header `Auth-Key` [V] |
+| Pull diario | Export `recent.csv` (últimas 48 h, se regenera cada 5 min, no pedirlo más seguido) [V], filtrado por una lista configurable de familias y tags de ransomware [NV columnas exactas]. Backfill semanal con `POST https://mb-api.abuse.ch/api/v1/`, `query=get_siginfo` por familia (`limit` máximo 1000) [V] |
+| Conjunto | SHA-256 deduplicados, TTL 180 días, tope 200.000 |
+| Bundle | Versión monotónica. Base semanal + deltas diarios, comprimido, firmado con clave de plataforma (Ed25519). El agente pide `GET agents.<dom>/v1/intel?have=<versión>` con mTLS |
+| Uso en el agente | Set en memoria. Hash de cada imagen nueva (caché por FileId + fecha de modificación, se saltean archivos de más de 100 MB). Coincidencia = `intel_hash_match` |
+| Si falla | El pull reintenta 3 veces con backoff de 1 h. El agente sigue con el último bundle válido. Firma inválida = se rechaza y se avisa. La web muestra "feed desactualizado" a las 72 h. Nunca frena la detección |
+| Licencia | Riesgo abierto: los Terms de abuse.ch dicen que el uso comercial PUEDE requerir suscripción paga (vía Spamhaus) y el FAQ de MalwareBazaar dice CC0 [V conflicto]. Ver §17 |
+
+## 7. Web y mobile
+
+**Roles**: `owner` (todo su tenant: usuarios, política, tokens, kill switch de tenant), `approver` (aprobar y liberar), `analyst` (ver, comentar, marcar falso positivo), `viewer` (solo lectura). Aparte, `platform_admin` (alta de tenants, kill switch global), con cada uso auditado.
+
+- **Auth**: cuentas locales con argon2id + TOTP obligatorio para `owner` y `approver`. La API Go es la única que decide permisos; Next.js nunca toca Postgres.
+- **Web** (Next.js, App Router): mismo origen detrás de Caddy (`/api/*` va a la API). Cookie `__Host-` HttpOnly, Secure, SameSite=Strict + token CSRF en mutaciones. Re-autenticación TOTP para liberar, kill switch y cambios de política.
+  - E1: hosts, detalle con línea de tiempo y score, incidentes, etiqueta `protegido`, allowlist, tokens.
+  - E2: aprobaciones, liberar, kill switch, reportes.
+- **Mobile** (Expo dev build, no Expo Go): login + TOTP, después registro del dispositivo:
+  - Par de claves P-256 en Secure Enclave/Keystore con biometría obligatoria. Librería nativa a elegir, por ejemplo `react-native-biometrics` [NV]. Fallback: `expo-secure-store` con `requireAuthentication`, que existe [V] pero no firma dentro del hardware.
+  - Token push nativo con `getDevicePushTokenAsync` [V].
+- **Push directo**: FCM HTTP v1 (Android) y APNs con clave .p8 (iOS) desde el worker [V que Expo documenta este camino]. El push lleva solo `approval_id` y un texto genérico.
+- **Challenge**: nonce de 32 bytes, un solo uso, TTL 120 s, emitido al abrir la aprobación. Se firma con ECDSA P-256/SHA-256:
+  `shield-approval-v1\n<approval_id>\n<incident_id>\n<host_id>\n<action>\n<decision>\n<nonce>\n<expires_at>`
+  El servidor verifica firma con la clave del dispositivo, rol, tenant, nonce sin usar (UPDATE atómico), TTL y dispositivo no revocado.
+- **Escalamiento (S4)**: `approvals.escalate_at = creado + N min` (default 10). El worker hace poll; al vencer, push al contacto secundario y banner en la web, y se repite cada N min. Nunca aísla por timeout. Si mientras tanto el score llega a Critical, decide el agente según §4.4.
+- **Anti-fatiga**: el detalle muestra host, si es `protegido` y el impacto. Nada se aprueba desde el botón de la notificación.
+
+## 8. Reporte de incidente
+
+1. **Plantilla (siempre)**: al pasar a `contained` o a Critical, `jobs.report` arma con `text/template` un Markdown + JSON: host, horarios, curva del score, principales señales, acciones, estado y checklist de próximos pasos. Meta: ≤ 60 s, sin LLM.
+2. **Narrativa (opcional, apagada por defecto)**: solo si `LLM_ENABLED=true`, `tenants.llm_optin=true` y hay API key.
+   - **Entrada** armada por código desde una lista blanca de campos: tipos de señal, conteos, tiempos, nombre base de la imagen, score, acciones. Sin contenido de archivos ni usuarios; rutas reducidas a extensión y profundidad (S5). Strings truncados a 200 caracteres, sin caracteres de control, dentro de `<untrusted_data>...</untrusted_data>`, con la instrucción fija de tratarlos como datos.
+   - **Llamada**: Go SDK `github.com/anthropics/anthropic-sdk-go`, modelo `CLAUDE_MODEL` (default `claude-opus-5-5`, el recomendado hoy [V]), sin tools. `output_config.format` con JSON Schema `{summary, timeline[], next_steps[], caveats}` y `additionalProperties:false` [V requerido]. No se manda `thinking: disabled`: en Opus 5.5 el thinking adaptativo está siempre activo [V].
+   - **Validación**: largos y cantidades se validan localmente porque la API no aplica `maxLength` [V]. Se revisa `stop_reason` antes de leer el contenido.
+   - **Falla**: timeout de 60 s y 1 reintento. Si falla, queda el reporte de plantilla con "narrativa no disponible".
+   - **Render**: texto escapado, rotulado "Generado por IA". Los hechos duros (hosts, hashes, horarios) los pone la plantilla, nunca el modelo.
+
+## 9. Diagramas de secuencia
+
+### 9.1 Canario, score y aislamiento (con y sin servidor)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as Proceso malicioso
+    participant F as Archivo canario
+    participant S as Sensor ETW/canario
+    participant E as Motor de score
+    participant D as Decisor (política en caché)
+    participant X as Ejecutor
+    participant W as WFP (BFE)
+    participant O as Outbox local
+    participant SV as Servidor (NATS/API)
+    R->>F: escribe o renombra el canario
+    F-->>S: evento Kernel-File con PID y ruta
+    S->>E: Signal canary_modified (PID, imagen)
+    E->>E: allowlist por hash/firmante: no. score = 100
+    E->>D: Assessment Critical
+    D->>D: modo enforce, auto_enabled, host no protegido, sin kill switch
+    Note over D: en sombra solo registra "habría hecho" y termina acá
+    D->>X: acciones kill, smb_cut, isolate_full
+    X->>R: TerminateProcess del árbol
+    X->>W: etapa 1: block SMB 445/139 + reset de sesiones
+    X->>W: etapa 2: block-all + permits (agente a IPs del servidor:443, loopback, DHCP)
+    X->>O: decisión y acciones a auditoría local
+    alt servidor alcanzable
+        O->>SV: evt decision y evt response (wss + mTLS)
+        SV->>SV: abre incidente, reporte por plantilla, push a approvers
+    else servidor no alcanzable
+        O->>O: encola, rige la política en caché
+        Note over X,W: el aislamiento ya está aplicado y no depende del servidor
+        O->>SV: al reconectar envía todo (dedupe por Nats-Msg-Id)
+    end
+    Note over R,W: meta E1 p95 ≤ 2 s hasta Critical. Meta E2 p95 ≤ 5 s hasta aislamiento efectivo
+```
+
+### 9.2 High, aprobación móvil y aislamiento
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Agente
+    participant API as API/ingest
+    participant DB as Postgres
+    participant WK as Worker
+    participant P as FCM/APNs
+    participant M as App del approver
+    participant M2 as Contacto secundario
+    A->>API: evt decision High (score 70 a 89)
+    API->>DB: incidente + approval con escalate_at = ahora + 10 min
+    API->>WK: jobs.push
+    WK->>P: push genérico con approval_id
+    P-->>M: notificación
+    opt nadie responde en 10 min
+        WK->>DB: poll de escalamientos vencidos
+        WK->>P: push al contacto secundario
+        P-->>M2: notificación
+        Note over WK: nunca aísla por timeout (S4), sigue alertando
+    end
+    M->>API: sesión válida, GET approval y POST challenge
+    API->>DB: nonce de 32 bytes, TTL 120 s, un solo uso
+    API-->>M: approval, incidente, host, acción, nonce, vencimiento
+    M->>M: biometría desbloquea la clave P-256 y firma el payload canónico
+    M->>API: POST decision con firma y device_id
+    API->>DB: verifica firma, rol, tenant, nonce sin usar, TTL. Marca usado. Auditoría
+    alt aprobado
+        API->>DB: comando isolate firmado (Ed25519 del tenant)
+        API->>A: cmd nudge
+        A->>API: rpc.cmd.pending
+        API-->>A: sobre firmado
+        A->>A: verifica firma, seq, vencimiento y tenant
+        A->>A: etapa 1 SMB y etapa 2 aislamiento total (WFP)
+        A->>API: evt response isolated
+    else rechazado
+        API->>DB: incidente false_positive y sugerencia de allowlist
+    end
+```
+
+### 9.3 Kill switch con hosts aislados
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant OP as Owner (web)
+    participant API as API
+    participant DB as Postgres
+    participant N as NATS
+    participant A1 as Agente aislado
+    participant A2 as Agente sano
+    OP->>API: POST killswitch (scope tenant, motivo) + TOTP
+    API->>DB: killswitch_epoch + 1, auditoría
+    API->>N: ctl.broadcast firmado en la cuenta del tenant
+    N-->>A1: ctl.broadcast (llega por el permit F3)
+    N-->>A2: ctl.broadcast
+    A1->>A1: verifica firma, modo efectivo = sombra
+    Note over A1: los filtros WFP SIGUEN. El kill switch no libera
+    A2->>A2: verifica firma, modo efectivo = sombra
+    opt el push no llegó
+        A2->>API: heartbeat (cada 15 s)
+        API-->>A2: killswitch_epoch nuevo, pide el estado firmado
+    end
+    A1->>API: heartbeat con epoch aplicado
+    A2->>API: heartbeat con epoch aplicado
+    API->>DB: marca confirmados, alerta los que no confirman en 60 s
+    OP->>API: liberar A1 (rol approver + TOTP)
+    API->>A1: nudge, después comando release firmado
+    A1->>A1: borra los filtros del proveedor, estado none
+    A1->>API: evt response released
+```
+
+### 9.4 Enrolamiento
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant I as Instalador MSI
+    participant A as ShieldAgent
+    participant API as api (vía Caddy, app.dom)
+    participant DB as Postgres
+    participant N as NATS (agents.dom)
+    I->>A: SERVER_URL, ENROLL_TOKEN, SERVER_CA_PIN opcional
+    A->>A: genera clave P-256 (TLS) y nkey, arma CSR, cifra con DPAPI
+    A->>API: POST agent/enroll con token, CSR, nkey pública y datos del host
+    API->>DB: consume el token (UPDATE atómico de used_at), crea el host
+    API->>API: firma cert de 30 días, JWT de usuario NATS y política
+    API-->>A: cert, cadena CA, agents_url, server_ips, JWT, clave del tenant, política firmada, secreto break-glass
+    A->>A: verifica la política, guarda todo, borra el token
+    A->>N: conecta por wss con mTLS + JWT
+    A->>N: primer heartbeat
+    N-->>A: policy_version y killswitch_epoch
+```
+
+## 10. Falsos positivos: mitigación por acción automática
+
+| Acción automática | Disparador | Mitigaciones |
+|---|---|---|
+| Matar proceso | Critical con PID atribuido | allowlist por hash/firmante; procesos críticos excluidos; sin atribución no se mata; sombra 2 a 4 semanas; `auto_enabled` apagado por defecto; kill switch; auditoría |
+| Corte de SMB saliente | Critical | lo anterior + reversible con `release` firmado o break-glass. En `protegido` es la única acción de red automática (S3) |
+| Aislamiento total | Critical en host no protegido | tope por tipo (corroboración obligatoria salvo canario); histéresis; `protegido` nunca automático; permit de gestión; liberación firmada y break-glass; kill switch ≤ 60 s |
+| Bloqueo SMB entrante de una IP | canario de share modificado por System | solo esa IP; el file server nunca se aísla por esto; alerta inmediata; liberación firmada |
+| Coincidencia de hash del feed | `intel_hash_match` | solo suma al score (tope 0.85: sola da High); bundle firmado; la allowlist la anula |
+| Escalamiento | High sin respuesta | solo notifica, nunca aísla (S4) |
+| Push de política | cambio humano | versionada, firmada, diff previo, re-auth TOTP, rollback con versión nueva |
+
+## 11. Decisiones de arquitectura (ADR)
+
+| # | Decisión | Alternativas descartadas | Por qué |
+|---|---|---|---|
+| 01 | Agente Go, hexagonal, dominio puro | Rust; lógica dentro de adaptadores | Equipo chico, un lenguaje con el servidor; el score se testea en CI Linux sin VM |
+| 02 | ETW: wrapper propio mínimo sin CGO (`x/sys/windows` + `syscall.NewCallback`), tomando ideas de `bi-zone/etw` (MIT) | `bi-zone/etw` [V MIT, pide CGO + mingw, último publish 2021]; `0xrawsec/golang-etw` [V puro Go pero GPL-3.0 en v1.6.x] | Sin CGO = cross-compile simple; nada GPL en lo que se vende; las librerías están quietas. Costo estimado: 600 a 900 líneas propias |
+| 03 | WFP con `github.com/tailscale/wf`, versión fijada y encapsulada en `adapters/windows/wfp` | `netsh advfirewall`; syscalls propias | [V] BSD-3, activo (pseudo-versión del 2026-12-08); soporta proveedor, sublayer, persistente, boot-time, app-id. Riesgo: API inestable |
+| 04 | Canal NATS por WebSocket en 443 con mTLS en Caddy | NATS TCP 4222 con mTLS en NATS; HTTPS + long-poll | 443 pasa los firewalls de PyMEs; NATS da reconexión, dedupe y cuentas por tenant. [NV] wss en `nats.go` a través de Caddy; fallback documentado: TCP 4222 |
+| 05 | Multi-tenant: RLS forzada + `set_config` local + cuenta NATS por tenant | DB o esquema por tenant | Supuesto S1; barato para menos de 100 hosts; migrable a DB dedicada |
+| 06 | Firmas: Ed25519 por tenant (política, comandos, kill switch), Ed25519 de plataforma (intel), P-256 en el móvil | Confiar solo en mTLS; HMAC compartido | La caché del agente se verifica offline sin confiar en el disco; Secure Enclave solo maneja P-256 [NV] |
+| 07 | Noisy-OR con decaimiento y tope por tipo | Suma lineal con clamp; reglas fijas | Señales independientes suman sin pasar de 100; el tope obliga a corroborar y baja FP |
+| 08 | Un OpenAPI 3.0.3 como fuente única de tipos (REST + eventos en JSON) | Protobuf/gRPC; JSON Schema suelto | Un generador por lenguaje; web y mobile ya usan REST; JSON alcanza para el volumen del MVP |
+| 09 | Push directo FCM/APNs con tokens nativos | Servicio push de Expo | El exploration pide no depender de un relay para algo crítico; Expo lo soporta [V]. Costo: manejar credenciales de Apple y Firebase |
+| 10 | Reporte por plantilla primero; LLM asíncrono y opcional | LLM síncrono | Regla del proyecto: sin LLM en el camino caliente; reporte ≤ 60 s garantizado |
+| 11 | Un binario `shieldd` con subcomandos, una imagen | Microservicios separados | Menos piezas en un solo servidor; se separan si hace falta |
+| 12 | Caddy como proxy TLS | nginx, Traefik | ACME automático y client auth por host (SNI) con config corta [NV licencia Apache-2.0] |
+| 13 | Estado local del agente en bbolt | Archivos JSON; SQLite | Transacciones para outbox y estado de aislamiento, puro Go [NV licencia MIT] |
+| 14 | Comandos por pull (nudge + heartbeat), no stream durable por agente | Consumidor JetStream por agente | Postgres es la verdad; un agente offline nunca pierde un `release`; menos config de NATS |
+
+## 12. Interfaces y contratos
+
+```go
+// agent/internal/ports
+type SignalSource interface { Run(ctx context.Context, out chan<- domain.Signal) error }
+type Isolator interface {
+    CutSMB(ctx context.Context, r domain.IsolationRequest) error
+    IsolateFull(ctx context.Context, r domain.IsolationRequest) error
+    Release(ctx context.Context, c domain.VerifiedCommand) error
+    State(ctx context.Context) (domain.IsolationState, error)
+}
+type ProcessKiller interface { KillTree(ctx context.Context, pid uint32, reason string) error }
+type PolicyStore   interface { Current() domain.Policy; Apply(envelope []byte) error }
+type EventSink     interface { Publish(ctx context.Context, e domain.AgentEvent) error } // respaldado por outbox
+type Clock         interface { Now() time.Time }
+
+// agent/internal/domain (puro, sin I/O)
+func (e *Engine) Observe(s Signal, now time.Time) Assessment
+func Decide(a Assessment, p Policy, h HostProfile, ks KillSwitch) []Action
+```
+
+`contracts/openapi/shield.v1.yaml` (OpenAPI 3.0.3) define el REST y, en `components/schemas`, los eventos NATS (`AgentEvent`, `Signal`, `Decision`, `Heartbeat`, `SignedEnvelope`, `Policy`). Go con `oapi-codegen` y TS con `openapi-typescript` [NV licencias]. El CI falla si el código generado difiere del commiteado.
+
+## 13. Cambios de archivos
+
+| Path | Acción | Qué |
+|---|---|---|
+| `go.work`, `pnpm-workspace.yaml`, `package.json` | Create | workspaces Go y TS |
+| `contracts/openapi/shield.v1.yaml`, `contracts/gen/{go,ts}/` | Create | fuente única de tipos y código generado |
+| `agent/go.mod`, `agent/cmd/{shield-agent,shield-watchdog}/` | Create | servicios Windows y CLI |
+| `agent/internal/{domain,app,ports}/` | Create | score, decisión, política, pipeline |
+| `agent/internal/adapters/windows/{etw,wfp,evtlog,canary,vss,proc,svc}/` | Create | adaptadores Windows |
+| `agent/internal/adapters/{natsx,store,fake}/` | Create | canal, bbolt, dobles de test |
+| `agent/packaging/msi/`, `agent/testdata/traces/` | Create | instalador y trazas de replay |
+| `server/go.mod`, `server/cmd/shieldd/`, `server/internal/{domain,app,ports,adapters}/` | Create | plano de control |
+| `server/migrations/` | Create | esquema, particiones, RLS, roles |
+| `web/`, `mobile/` | Create | Next.js y Expo |
+| `tools/ransim/`, `lab/` | Create | simulador y escenarios de laboratorio |
+| `deploy/{docker-compose.yml,docker-compose.dev.yml,.env.example}`, `deploy/{caddy,nats,backup}/` | Create | despliegue |
+| `docs/install.md`, `docs/runbooks/{pilot,rollback,break-glass,restore}.md` | Create | guías en español |
+| `.github/workflows/ci.yml` | Create | CI: ubuntu (server, dominio, web, mobile) + windows (agente) |
+| `.gitignore` | Modify | agregar `*.nk`, `*.creds` (seeds y creds de NATS), `*.p8` (clave APNs), `*service-account*.json` (FCM) |
+| `README.md` | Modify | estructura del monorepo |
+
+Nota del repo: `.gitignore` ignora `*.crt`, `*.key` y `*.pem`, así que los certificados de test se generan en el propio test (`crypto/x509`) y los de dev con `shieldd pki init --dev`. Nunca se commitean.
+
+## 14. Estrategia de testing
+
+| Módulo | Unit | Integración | E2E / laboratorio |
+|---|---|---|---|
+| `agent` dominio y app | Table-driven: score, decaimiento, topes, histéresis; `Decide` para cada combinación nivel × protegido × modo × kill switch; firmas y anti-replay. Replay de `testdata/traces/*.jsonl`: benignas (backup, Windows Update, compilación, extracción 7-Zip, sync de OneDrive) y maliciosas (ransim) | n/a | tasa de FP del replay como gate de CI |
+| `agent` adaptadores Windows | pipeline con `adapters/fake` | Tag `integration` en runner Windows con admin: sesión ETW real, canario real, WFP con sesión DINÁMICA y GUID de proveedor de test (si el test muere, los filtros desaparecen solos) | VM Hyper-V con checkpoint: persistencia tras reinicio y kill del agente, corte de SMB abierto, canal vivo, break-glass, CPU y RAM |
+| `server` dominio y app | máquina de estados de incidentes, aprobaciones (nonce, TTL, rol), sobres firmados, versionado de política | testcontainers-go: Postgres real (migraciones + test RLS que recorre el catálogo y prueba lecturas y escrituras cruzadas) y NATS real (permisos por subject, dedupe) | escenario completo sobre compose |
+| `contracts` | n/a | CI regenera y compara | n/a |
+| `web` | Vitest + Testing Library | contra mock generado del OpenAPI | Playwright contra compose dev |
+| `mobile` | Jest (`jest-expo`): challenge, payload canónico, firma con clave fake | n/a | manual en dispositivo real (la biometría requiere hardware real [V]) |
+
+Comandos (para habilitar strict TDD después en `openspec/config.yaml`):
+
+| Qué | Comando |
+|---|---|
+| Unit del agente (cualquier SO) | `cd agent && go test ./internal/domain/... ./internal/app/...` |
+| Agente completo (Windows) | `cd agent && go test ./...` |
+| Integración Windows (admin) | `cd agent && go test -tags=integration ./internal/adapters/windows/...` |
+| Unit del servidor | `cd server && go test ./...` |
+| Integración del servidor (Docker) | `cd server && go test -tags=integration ./...` |
+| Web | `pnpm --filter web test` y `pnpm --filter web test:e2e` |
+| Mobile | `pnpm --filter mobile test` |
+| Lint y tipos | `golangci-lint run ./...` en cada módulo Go, `pnpm -r lint`, `pnpm -r typecheck` |
+| Laboratorio | `pwsh lab/Invoke-LabScenario.ps1 -Scenario ransim-basic` |
+
+**Simulador `tools/ransim`** (propio; nunca muestras reales, que `.gitignore` ya bloquea):
+- Corre solo si existen `C:\ransim-lab.marker` y `RANSIM_LAB=1`, y solo dentro de `C:\ransim\` (rechaza cualquier otra ruta).
+- Crea N archivos, los cifra con AES-CTR y clave conocida (`ransim restore` revierte), renombra a `.ransim`, deja notas por carpeta y toca canarios de prueba. Perfiles de velocidad lento y rápido.
+- `--sabotage` ejecuta el borrado real de shadow copies: solo en VM con checkpoint.
+
+**Criterios del proposal y cómo se miden**:
+
+| Criterio | Medición |
+|---|---|
+| Critical ≤ 2 s p95 desde el canario (E1) | timestamps del agente en 50 corridas de ransim |
+| ≤ 1 Critical falso por 100 hosts/semana | `decisions` en sombra del piloto + replay benigno |
+| CPU < 2 %, RAM < 150 MB | `typeperf` en VM durante uso normal y durante ransim |
+| Evento en web ≤ 10 s; RLS | Playwright con reloj del evento; test RLS de integración |
+| Servidor en < 30 min | ensayo cronometrado en un Linux limpio siguiendo `docs/install.md` |
+| Aislamiento ≤ 5 s p95, sobrevive reinicio y kill (E2) | escenario de laboratorio con checkpoint |
+| Reporte ≤ 60 s sin LLM | test de integración del worker con `LLM_ENABLED=false` |
+| Hash del feed en ≤ 24 h | test con bundle de prueba firmado y cron acelerado |
+
+## 15. Rollout y cortes para PRs
+
+- **Flags**: `tenants.mode=shadow` (default), `auto_response_enabled=false`, `FEED_ENABLED=false`, `LLM_ENABLED=false`. En E1 el servidor rechaza activar la auto-respuesta.
+- **Pasaje a enforce (E2)**: por tenant, después de 2 a 4 semanas en sombra y con el criterio de FP cumplido. Primero hosts no críticos.
+- **Costuras para PRs de ≤ 400 líneas** (orden sugerido; `sdd-tasks` lo afina): contratos + generación; esqueleto de `shieldd` + migraciones base; RLS + su test; PKI + enrolamiento; emisor de JWT NATS; esqueleto del servicio agente + bbolt; score puro; `Decide` puro; wrapper ETW; cada sensor por separado; outbox + canal; vistas web de a una; WFP etapa 1; WFP etapa 2 + reconciliación; break-glass; kill switch; mobile; feed; reporte; narrativa. Cada PR trae sus tests y se revierte solo.
+- **Rollback**: el del proposal. Además: desinstalar el agente borra los filtros del proveedor propio y `docker compose down` + restore de Postgres vuelve el servidor atrás.
+
+## 16. Ítems verificados / sin verificar
+
+Verificados hoy [V]:
+
+| Ítem | Resultado | Fuente |
+|---|---|---|
+| WFP en Go | `github.com/tailscale/wf`: BSD-3, usado en producción por Tailscale, "API stability is not guaranteed", pseudo-versión publicada 2026-12-08. Tiene `AddProvider`, `AddSublayer`, `Rule.Persistent`, `Rule.BootTime`, `FieldALEAppID`, `FieldIPRemoteAddress`, `FieldIPRemotePort`, `Options.Dynamic`. Sin API de transacciones explícita | github.com/tailscale/wf, pkg.go.dev/github.com/tailscale/wf |
+| ETW en Go | `bi-zone/etw`: MIT, requiere CGO + mingw, publicado 2021-05-19, sin tags. `0xrawsec/golang-etw`: puro Go, v1.6.2 (2022-09-22) GPL-3.0 (v1.3.0 era Apache-2.0) | pkg.go.dev de ambos |
+| abuse.ch | Auth-Key obligatoria (gratuita, auth.abuse.ch) desde 2025-06-30. API `POST https://mb-api.abuse.ch/api/v1/`; `get_taginfo` y `get_siginfo` con `limit` máximo 1000; `get_recent` (60 min o últimos 100). Export `recent.csv` de 48 h cada 5 min, también con Auth-Key. Terms: uso comercial "may require a paid subscription" vía Spamhaus; el FAQ dice CC0 (conflicto) | bazaar.abuse.ch/api, bazaar.abuse.ch/export, abuse.ch/blog/community-first, abuse.ch/terms-of-use |
+| Modelo Claude | Default recomendado hoy: Claude Opus 5.5, `claude-opus-5-5` (USD 4 / 20 por MTok, thinking adaptativo siempre activo). También Sonnet 5.5, Haiku 5.5, Fable 5.2. Structured outputs soportado en los tres 5.5, exige `additionalProperties:false`, la API no aplica `maxLength` | platform.claude.com/docs (models overview, structured outputs) |
+| Expo push | `getDevicePushTokenAsync` da token nativo FCM (Android) o APNs (iOS) para enviar directo; Expo documenta el envío propio por FCM v1 y APNs | docs.expo.dev/push-notifications |
+| NATS | Sigue Apache-2.0 dentro de CNCF tras el acuerdo del 2025-05-01; Synadia abandonó el plan BSL | cncf.io (anuncio 2025-05-01), synadia.com/blog |
+| Defender | Canal `Microsoft-Windows-Windows Defender/Operational`: CFA 1123 bloqueado, 1124 auditado, 1127/1128 sectores, 5007 cambio de configuración. CFA exige Defender en modo activo + protección en tiempo real y viene apagado. 1116/1117 y 5001 confirmados por fuentes secundarias consistentes | learn.microsoft.com (controlled folder access, monitor) |
+| ETW Kernel-File | GUID {EDD08927-9CC4-4E65-B970-C2560FB5C289} | winevt-kb, Velociraptor docs |
+
+Sin verificar [NV]:
+- GUID y campos de `Microsoft-Windows-Kernel-Process`; keywords e IDs de eventos de Kernel-File; latencia real con `FlushTimer` 1 s; costo de CPU de Kernel-File dentro del 2 %.
+- WFP: interacción boot-time / persistente, reautorización de flujos existentes, "permit duro" limpiando el derecho de acción, `SetTcpEntry` (sin equivalente IPv6).
+- `nats.go` por WebSocket a través de Caddy; configuración del resolver en modo operador (o auth callout).
+- Existencia del tag `ransomware` en `get_taginfo` y columnas exactas de `recent.csv`.
+- Librería Expo para firma P-256 en hardware con biometría; que Secure Enclave solo maneje P-256.
+- Licencias de pgx, chi, goose, bbolt, oapi-codegen, openapi-typescript, Caddy, testcontainers-go, WiX.
+- Eventos SCM 7036/7040/7045 y log SMBServer para atribuir IP cliente; Expo dentro de un workspace pnpm.
+
+## 17. Preguntas abiertas
+
+- [ ] **Licencia de abuse.ch para uso comercial**: ¿suscripción Spamhaus o programa de contribución? Bloquea el feed (E2) en clientes pagos.
+- [ ] **Salida de red del piloto**: ¿los endpoints salen por 443 directo, sin proxy con inspección TLS? La inspección rompe mTLS y necesita una excepción para `agents.<dom>`.
+- [ ] **IP pública estable** para `agents.<dom>` (el permit WFP depende de ella).
+- [ ] **OneDrive Known Folder Move**: ¿canarios fuera de carpetas sincronizadas? Si no, se replican a otros equipos.
+- [ ] **Tokens para despliegue masivo**: confirmar que un lote de tokens de un solo uso alcanza (versus un token multi-uso).
+- [ ] **Biometría en mobile**: elegir la librería nativa de firma en hardware antes de la tarea de mobile.
