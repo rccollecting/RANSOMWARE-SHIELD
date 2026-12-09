@@ -431,12 +431,12 @@ Tests: unit de `app/canary.go` en Linux; integración con tag.
 ### PR 1.23b Canarios fuera de carpetas sincronizadas (~320 líneas, depende de: 1.23)
 Meta: nunca un canario en OneDrive, Google Drive ni Dropbox; ubicación alternativa y retiro sin señal.
 Specs: `endpoint-detection` "Canarios fuera de carpetas sincronizadas con la nube" ("Documentos redirigido a OneDrive", "Sincronización activada después"); `product-security` "Guardrails del agente" (la lista de ubicaciones nunca queda vacía); threat-model AG-7.
-- [ ] 1.23b.1 Test primero (fake): perfil con Documentos y Escritorio dentro de OneDrive no recibe canarios ahí, recibe uno en la raíz del perfil y reporta las ubicaciones omitidas; si una carpeta pasa a sincronizarse, el siguiente escaneo retira el canario sin emitir señal
-- [ ] 1.23b.2 Crear `agent/internal/app/syncroots.go` (lógica pura: omitir, alternar, reportar)
-- [ ] 1.23b.3 Crear `adapters/windows/canary/syncroots.go`: detección por `SyncRootManager` (Cloud Files API), cuentas de OneDrive en el registro, `info.json` de Dropbox y unidad virtual de Google Drive [NV]
-- [ ] 1.23b.4 Escaneo periódico cada 5 min y al cambiar una raíz de sincronización
-- [ ] 1.23b.5 El retiro deliberado se marca en el estado antes de borrar, para que el sensor no emita `canary_modified`
-- [ ] 1.23b.6 Reportar `canary_locations_skipped` en el heartbeat
+- [x] 1.23b.1 Test primero (fake): perfil con Documentos y Escritorio dentro de OneDrive no recibe canarios ahí, recibe uno en la raíz del perfil y reporta las ubicaciones omitidas; si una carpeta pasa a sincronizarse, el siguiente escaneo retira el canario sin emitir señal
+- [x] 1.23b.2 Crear `agent/internal/app/syncroots.go` (lógica pura: omitir, alternar, reportar) (hecho en `adapters/windows/canary/syncroots.go`)
+- [x] 1.23b.3 Crear `adapters/windows/canary/syncroots.go`: detección por `SyncRootManager` (Cloud Files API), cuentas de OneDrive en el registro, `info.json` de Dropbox y unidad virtual de Google Drive [NV] (Google Drive [NV]; solo hives cargados para OneDrive por perfil)
+- [ ] 1.23b.4 Escaneo periódico cada 5 min y al cambiar una raíz de sincronización (parcial: `Maintain` cada 5 min via `Run`; falta el disparo al cambiar una raiz)
+- [x] 1.23b.5 El retiro deliberado se marca en el estado antes de borrar, para que el sensor no emita `canary_modified`
+- [ ] 1.23b.6 Reportar `canary_locations_skipped` en el heartbeat (parcial: `Sensor.SkippedLocations()` listo; falta el cableado al heartbeat)
 - [ ] 1.23b.7 Test de integración Windows (tag `integration`) con una raíz de sincronización simulada
 Tests: lógica en Linux; integración con tag.
 

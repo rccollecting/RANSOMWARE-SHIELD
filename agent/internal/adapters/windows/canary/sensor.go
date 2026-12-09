@@ -30,6 +30,8 @@ type Config struct {
 	Allow      Allowlist
 	Now        func() time.Time
 	SystemDirs []string
+	// Roots reports cloud-synced roots; nil means none are known.
+	Roots RootDetector
 	// Intervals; zero means the defaults (60 s verify, 5 min upkeep, 10 s mute).
 	VerifyEvery   time.Duration
 	MaintainEvery time.Duration
@@ -73,6 +75,7 @@ func (s *Sensor) Deploy() (Report, error) {
 
 func (s *Sensor) deployLocked() Report {
 	var rep Report
+	roots := s.syncRoots()
 	for _, tok := range s.cfg.Tokens {
 		locs, err := s.cfg.Resolver.Resolve(tok)
 		if err != nil || len(locs) == 0 {
@@ -80,23 +83,44 @@ func (s *Sensor) deployLocked() Report {
 			continue
 		}
 		for _, loc := range locs {
-			s.placeLocation(loc, &rep)
+			s.placeLocation(loc, roots, &rep)
 		}
 	}
+	s.skipped = rep.Skipped
 	return rep
 }
 
-func (s *Sensor) placeLocation(loc Location, rep *Report) {
-	if hasPrefixPath(loc.Path, s.cfg.SystemDirs) {
-		rep.Skipped = append(rep.Skipped, Skipped{Path: loc.Path, Token: loc.Token, Reason: ReasonSystemDir})
-		return
+// unusable gives the reason dir cannot hold a canary (system directory or
+// cloud-synced root), or "" when it can.
+func (s *Sensor) unusable(dir string, roots []string) string {
+	switch {
+	case hasPrefixPath(dir, s.cfg.SystemDirs):
+		return ReasonSystemDir
+	case hasPrefixPath(dir, roots):
+		return ReasonSynced
 	}
-	if s.recordIn(loc.Path) >= 0 {
-		return
-	}
-	rec, reason := s.place(loc.Path, loc.Token, 0)
-	if reason != "" {
+	return ""
+}
+
+func (s *Sensor) placeLocation(loc Location, roots []string, rep *Report) {
+	if reason := s.unusable(loc.Path, roots); reason != "" {
 		rep.Skipped = append(rep.Skipped, Skipped{Path: loc.Path, Token: loc.Token, Reason: reason})
+		// A skipped synced folder is covered from the profile root instead.
+		if reason == ReasonSynced && loc.ProfileRoot != "" && s.unusable(loc.ProfileRoot, roots) == "" {
+			s.placeAt(loc.ProfileRoot, loc.Token, rep)
+		}
+		return
+	}
+	s.placeAt(loc.Path, loc.Token, rep)
+}
+
+func (s *Sensor) placeAt(dir, token string, rep *Report) {
+	if s.recordIn(dir) >= 0 {
+		return
+	}
+	rec, reason := s.place(dir, token, 0)
+	if reason != "" {
+		rep.Skipped = append(rep.Skipped, Skipped{Path: dir, Token: token, Reason: reason})
 		return
 	}
 	s.recs = append(s.recs, rec)
@@ -219,6 +243,7 @@ func (s *Sensor) Maintain() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.cfg.Now()
+	s.retireSynced(s.syncRoots())
 	for i := range s.recs {
 		r := s.recs[i]
 		if r.Retired {

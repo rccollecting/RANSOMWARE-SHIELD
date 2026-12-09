@@ -60,14 +60,25 @@ func SystemDirs() []string {
 	return out
 }
 
+type profileEntry struct{ SID, Path string }
+
 func localProfiles() []string {
+	var out []string
+	for _, e := range profileEntries() {
+		out = append(out, e.Path)
+	}
+	return out
+}
+
+// profileEntries lists the local user profiles that exist on disk.
+func profileEntries() []profileEntry {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKey, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
 		return nil
 	}
 	defer k.Close()
 	sids, _ := k.ReadSubKeyNames(-1)
-	var out []string
+	var out []profileEntry
 	for _, sid := range sids {
 		if !strings.HasPrefix(sid, domainSIDStart) {
 			continue
@@ -85,7 +96,7 @@ func localProfiles() []string {
 			p = exp
 		}
 		if st, err := os.Stat(p); err == nil && st.IsDir() {
-			out = append(out, p)
+			out = append(out, profileEntry{SID: sid, Path: p})
 		}
 	}
 	return out
