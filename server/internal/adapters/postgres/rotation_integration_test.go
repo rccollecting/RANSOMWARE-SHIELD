@@ -94,13 +94,16 @@ func newRotEnv(t *testing.T) *rotEnv {
 	must(err)
 	sealedA, err := keyA.Seal(e.oldRing, e.tenantA) // versioned v1
 	must(err)
-	_, err = owner.ExecContext(ctx, `INSERT INTO tenant_signing_keys (tenant_id, kid, key_enc) VALUES ($1, $2, $3)`, e.tenantA, keyA.Kid(), sealedA)
+	natsA, err := pki.SealKey(e.oldRing, pki.PurposeNATSAccount, e.tenantA, []byte("nats-seed-a")) // versioned v1
+	must(err)
+	_, err = owner.ExecContext(ctx, `INSERT INTO tenant_keys (tenant_id, signing_key_enc, nats_account_jwt, nats_account_seed_enc) VALUES ($1, $2, 'jwt', $3)`, e.tenantA, sealedA, natsA)
 	must(err)
 	// Tenant B keeps a value from before key versioning: it must be migrated.
 	seedB, err := pki.OpenKey(e.oldRing, pki.PurposeTenantSigning, e.tenantA, sealedA)
 	must(err)
-	_, err = owner.ExecContext(ctx, `INSERT INTO tenant_signing_keys (tenant_id, kid, key_enc) VALUES ($1, 'kb', $2)`,
-		e.tenantB, legacyKeySeal(t, e.oldRaw, pki.PurposeTenantSigning, e.tenantB, seedB))
+	_, err = owner.ExecContext(ctx, `INSERT INTO tenant_keys (tenant_id, signing_key_enc, nats_account_jwt, nats_account_seed_enc) VALUES ($1, $2, 'jwt', $3)`,
+		e.tenantB, legacyKeySeal(t, e.oldRaw, pki.PurposeTenantSigning, e.tenantB, seedB),
+		legacyKeySeal(t, e.oldRaw, pki.PurposeNATSAccount, e.tenantB, []byte("nats-seed-b")))
 	must(err)
 
 	insUser := func(email string, col string, v []byte) string {
@@ -166,7 +169,7 @@ func TestRotateMasterReencryptsEverythingAndAgentsKeepWorking(t *testing.T) {
 	}
 	issuingCrtBefore, _ := os.ReadFile(filepath.Join(e.dir, pki.FileIssuingCert))
 	var sealedA []byte
-	if err := e.owner.QueryRow(`SELECT key_enc FROM tenant_signing_keys WHERE tenant_id = $1`, e.tenantA).Scan(&sealedA); err != nil {
+	if err := e.owner.QueryRow(`SELECT signing_key_enc FROM tenant_keys WHERE tenant_id = $1`, e.tenantA).Scan(&sealedA); err != nil {
 		t.Fatal(err)
 	}
 	keyBefore, _ := pki.LoadTenantKey(e.oldRing, e.tenantA, sealedA)
@@ -180,8 +183,8 @@ func TestRotateMasterReencryptsEverythingAndAgentsKeepWorking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
-	if res.Resealed != 7 { // 3 TOTP values + 2 tenant keys + the root and issuing key files
-		t.Fatalf("resealed = %d, want 7", res.Resealed)
+	if res.Resealed != 9 { // 3 TOTP values + 2 signing keys + 2 NATS seeds + the root and issuing key files
+		t.Fatalf("resealed = %d, want 9", res.Resealed)
 	}
 
 	// Everything in the database is at v2 and the old key opens none of it.
@@ -189,13 +192,14 @@ func TestRotateMasterReencryptsEverythingAndAgentsKeepWorking(t *testing.T) {
 	if err := e.owner.QueryRow(`SELECT
 	  (SELECT count(*) FROM users WHERE totp_secret_enc IS NOT NULL AND substring(totp_secret_enc from 1 for 3) <> '\x76323a') +
 	  (SELECT count(*) FROM users WHERE totp_pending_enc IS NOT NULL AND substring(totp_pending_enc from 1 for 3) <> '\x76323a') +
-	  (SELECT count(*) FROM tenant_signing_keys WHERE substring(key_enc from 1 for 3) <> '\x76323a')`).Scan(&notV2); err != nil || notV2 != 0 {
+	  (SELECT count(*) FROM tenant_keys WHERE substring(signing_key_enc from 1 for 3) <> '\x76323a'
+	     OR substring(nats_account_seed_enc from 1 for 3) <> '\x76323a')`).Scan(&notV2); err != nil || notV2 != 0 {
 		t.Fatalf("values not at v2 = %d (%v)", notV2, err)
 	}
 	var tb []byte
-	_ = e.owner.QueryRow(`SELECT key_enc FROM tenant_signing_keys WHERE tenant_id = $1`, e.tenantB).Scan(&tb)
+	_ = e.owner.QueryRow(`SELECT signing_key_enc FROM tenant_keys WHERE tenant_id = $1`, e.tenantB).Scan(&tb)
 	var ta, tc, tp []byte
-	_ = e.owner.QueryRow(`SELECT key_enc FROM tenant_signing_keys WHERE tenant_id = $1`, e.tenantA).Scan(&ta)
+	_ = e.owner.QueryRow(`SELECT signing_key_enc FROM tenant_keys WHERE tenant_id = $1`, e.tenantA).Scan(&ta)
 	_ = e.owner.QueryRow(`SELECT totp_secret_enc FROM users WHERE id = $1`, e.totpA).Scan(&tc)
 	_ = e.owner.QueryRow(`SELECT totp_pending_enc FROM users WHERE id = $1`, e.pend).Scan(&tp)
 	for name, v := range map[string][]byte{"tenant a key": ta, "tenant b key": tb} {
@@ -218,6 +222,15 @@ func TestRotateMasterReencryptsEverythingAndAgentsKeepWorking(t *testing.T) {
 	_ = e.owner.QueryRow(`SELECT totp_secret_enc FROM users WHERE id = $1`, e.totpB).Scan(&tl)
 	if secret, _, err := e.newOnly.Open(app.TOTPContext(e.totpB), nil, tl); err != nil || string(secret) != "SECRET-B" {
 		t.Errorf("legacy value must be migrated and open with the new key: %q %v", secret, err)
+	}
+
+	var natsSeedA []byte
+	_ = e.owner.QueryRow(`SELECT nats_account_seed_enc FROM tenant_keys WHERE tenant_id = $1`, e.tenantA).Scan(&natsSeedA)
+	if _, err := pki.OpenKey(e.oldOnly, pki.PurposeNATSAccount, e.tenantA, natsSeedA); err == nil {
+		t.Error("old key still opens the NATS account seed")
+	}
+	if seed, err := pki.OpenKey(e.newOnly, pki.PurposeNATSAccount, e.tenantA, natsSeedA); err != nil || string(seed) != "nats-seed-a" {
+		t.Errorf("new key must open the NATS seed: %q %v", seed, err)
 	}
 
 	// The CA key files: re-encrypted, old key useless, certificates untouched.
@@ -247,7 +260,7 @@ func TestRotateMasterReencryptsEverythingAndAgentsKeepWorking(t *testing.T) {
 
 	// Signatures are identical: Ed25519 is deterministic, the agent sees the same bytes.
 	var sealedAfter []byte
-	_ = e.owner.QueryRow(`SELECT key_enc FROM tenant_signing_keys WHERE tenant_id = $1`, e.tenantA).Scan(&sealedAfter)
+	_ = e.owner.QueryRow(`SELECT signing_key_enc FROM tenant_keys WHERE tenant_id = $1`, e.tenantA).Scan(&sealedAfter)
 	keyAfter, err := pki.LoadTenantKey(e.newOnly, e.tenantA, sealedAfter)
 	if err != nil {
 		t.Fatal(err)
@@ -287,10 +300,10 @@ func TestRotateMasterIsResumableAfterAFailureMidWay(t *testing.T) {
 	// Poison the later tenant key so the run fails after earlier batches committed.
 	var poisoned string
 	var good []byte
-	if err := e.owner.QueryRow(`SELECT tenant_id::text, key_enc FROM tenant_signing_keys ORDER BY tenant_id DESC LIMIT 1`).Scan(&poisoned, &good); err != nil {
+	if err := e.owner.QueryRow(`SELECT tenant_id::text, signing_key_enc FROM tenant_keys ORDER BY tenant_id DESC LIMIT 1`).Scan(&poisoned, &good); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.owner.Exec(`UPDATE tenant_signing_keys SET key_enc = '\xdeadbeef' WHERE tenant_id = $1`, poisoned); err != nil {
+	if _, err := e.owner.Exec(`UPDATE tenant_keys SET signing_key_enc = '\xdeadbeef' WHERE tenant_id = $1`, poisoned); err != nil {
 		t.Fatal(err)
 	}
 
@@ -311,7 +324,7 @@ func TestRotateMasterIsResumableAfterAFailureMidWay(t *testing.T) {
 		t.Errorf("audit actions = %s", got)
 	}
 
-	if _, err := e.owner.Exec(`UPDATE tenant_signing_keys SET key_enc = $2 WHERE tenant_id = $1`, poisoned, good); err != nil {
+	if _, err := e.owner.Exec(`UPDATE tenant_keys SET signing_key_enc = $2 WHERE tenant_id = $1`, poisoned, good); err != nil {
 		t.Fatal(err)
 	}
 	res, err := e.rotator().Run(ctx)

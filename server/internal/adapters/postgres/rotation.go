@@ -23,7 +23,7 @@ const (
 const defaultRotationBatch = 100
 
 // Rotator re-encrypts every sealed value under the current version of the
-// master key ring (design 18.5): TOTP secrets, tenant signing keys and the CA
+// master key ring (design 18.5): TOTP secrets, tenant signing keys, NATS account seeds and the CA
 // key files. It must connect as the owner role, which is the bootstrap
 // superuser and therefore reads every tenant (RLS does not apply to it).
 //
@@ -64,8 +64,11 @@ func (r Rotator) targets() []rotationTarget {
 	return []rotationTarget{
 		{"users", "id", "totp_secret_enc", totp},
 		{"users", "id", "totp_pending_enc", totp},
-		{"tenant_signing_keys", "tenant_id", "key_enc", func(id string, sealed []byte) ([]byte, bool, error) {
+		{"tenant_keys", "tenant_id", "signing_key_enc", func(id string, sealed []byte) ([]byte, bool, error) {
 			return pki.Reseal(r.Keys, pki.PurposeTenantSigning, id, sealed)
+		}},
+		{"tenant_keys", "tenant_id", "nats_account_seed_enc", func(id string, sealed []byte) ([]byte, bool, error) {
+			return pki.Reseal(r.Keys, pki.PurposeNATSAccount, id, sealed)
 		}},
 	}
 }
