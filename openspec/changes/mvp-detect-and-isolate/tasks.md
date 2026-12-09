@@ -322,6 +322,16 @@ Specs: `agent-enrollment` "Enrolamiento con token de un solo uso" ("exitoso", "r
 - [x] 1.15.5 Test: enrolamiento concurrente con el mismo token deja un solo host
 Tests: integración Postgres + PKI.
 
+### PR 1.15b Aprovisionamiento del tenant y ajustes del enrolamiento (~350 líneas, depende de: 1.15, 1.13b, 1.14, 1.34)
+Meta: que un tenant recién creado pueda enrolar agentes de punta a punta, sin pasos manuales.
+Specs: `agent-enrollment` "Enrolamiento exitoso"; `tenant-management` alta de tenant; `product-security` "Secretos del plano de control".
+- [ ] 1.15b.1 Test primero: `shieldd tenant create` deja la clave Ed25519 sellada en `tenant_keys`, la cuenta NATS publicada y la política v1 firmada; un enrolamiento inmediato responde 200 (hoy responde 503 hasta que existan)
+- [ ] 1.15b.2 Secreto break-glass guardado SELLADO con la master key (AAD: tenant, agente y propósito), no solo como hash, para que el servidor pueda calcular el código HMAC del design §9.4; nunca se vuelve a devolver después del enrolamiento
+- [ ] 1.15b.3 La respuesta de `POST /agent/enroll` se arma con los tipos generados de `contracts/gen/go` (o un test que la decodifica en modo estricto con esos tipos), para que servidor y agente no diverjan
+- [ ] 1.15b.4 `SHIELD_SECRETS_DIR`, `SHIELD_AGENTS_URL` y `SHIELD_PUBLIC_IPS` pasan a `config.go` con validación; en producción, faltar una es error de arranque y no un endpoint que no se registra en silencio
+- [ ] 1.15b.5 Cubre 1.34.8 y 1.34.9: `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`; el bootstrap escribe los archivos públicos de NATS en `deploy/nats/auth/`
+Tests: integración Postgres + NATS.
+
 ### PR 1.16 Ingest de eventos (~380 líneas, depende de: 1.10, 1.14)
 Meta: stream `EVENTS`, consumidor durable, validación y atribución por credencial.
 Specs: `tenant-management` "Evento con tenant falso"; `agent-enrollment` "Reconexión" (dedupe); `control-plane-deployment` "Caída del bus".
