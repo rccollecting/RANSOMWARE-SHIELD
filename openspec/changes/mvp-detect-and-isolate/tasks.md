@@ -374,11 +374,12 @@ Tests: integración con RLS y roles.
 ### PR 1.21 Wrapper ETW, sesión (~380 líneas, depende de: 1.6)
 Meta: sesión en tiempo real `RansomwareShield-RT` sin CGO.
 Specs: `endpoint-detection` "Falla de un sensor" (sesión cortada), "Consumo de recursos".
-- [ ] 1.21.1 Crear `agent/internal/adapters/windows/etw/session.go` (`//go:build windows`): `StartTrace`, `EnableTraceEx2`, `OpenTrace`, `ProcessTrace` con `syscall.NewCallback`
-- [ ] 1.21.2 `FlushTimer` de 1 s, buffers acotados, cierre ordenado
-- [ ] 1.21.3 Detección de sesión caída: recrearla y emitir señal `agent_tamper`
+- [x] 1.21.1 Crear `agent/internal/adapters/windows/etw/session.go` (`//go:build windows`): `StartTrace`, `EnableTraceEx2`, `OpenTrace`, `ProcessTrace` con `syscall.NewCallback` (más limpieza de sesión huérfana por nombre, `StopByName`)
+- [x] 1.21.2 `FlushTimer` de 1 s, buffers acotados (64 KB x 4..16), cierre ordenado
+- [x] 1.21.3 Detección de sesión caída: recrearla y emitir señal `agent_tamper` (`Supervise`, probado con sesión falsa)
 - [ ] 1.21.4 Test de integración (tag `integration`, runner Windows con admin): crear sesión, recibir eventos de prueba, matar la sesión y ver recreación
-- [ ] 1.21.5 Agregar al CI el job windows de integración (se dispara solo con cambios en `agent/internal/adapters/windows/**`)
+  - Nota: escritos y compilan (`go vet -tags=integration`). En el shell del implementador (sin elevación) se saltan con `StartTrace: Acceso denegado`. Falta correrlos con admin (o en el job de 1.21.5).
+- [x] 1.21.5 Agregar al CI el job windows de integración (se dispara solo con cambios en `agent/internal/adapters/windows/**`)
 Tests: `go test -tags=integration ./internal/adapters/windows/etw/...`.
 
 ### PR 1.22 ETW: parsing de Kernel-File y Kernel-Process (~380 líneas, depende de: 1.21)
