@@ -45,21 +45,22 @@ const (
 	ActionMarkProtected     Action = "mark_protected"
 	ActionManageUsers       Action = "manage_users"
 	ActionManageTenants     Action = "manage_tenants"
+	ActionEnrollHosts       Action = "enroll_hosts"
 )
 
 // AllActions lists every action (tests walk it to cover the whole matrix).
 var AllActions = []Action{
 	ActionView, ActionComment, ActionMarkFalsePositive, ActionApprove,
-	ActionMarkProtected, ActionManageUsers, ActionManageTenants,
+	ActionMarkProtected, ActionManageUsers, ActionManageTenants, ActionEnrollHosts,
 }
 
 var allowed = map[Role]map[Action]bool{
 	RoleViewer:   {ActionView: true},
-	RoleAnalyst:  {ActionView: true, ActionComment: true, ActionMarkFalsePositive: true},
+	RoleAnalyst:  {ActionView: true, ActionComment: true, ActionMarkFalsePositive: true, ActionEnrollHosts: true},
 	RoleApprover: {ActionView: true, ActionComment: true, ActionMarkFalsePositive: true, ActionApprove: true},
 	RoleOwner: {
 		ActionView: true, ActionComment: true, ActionMarkFalsePositive: true, ActionApprove: true,
-		ActionMarkProtected: true, ActionManageUsers: true,
+		ActionMarkProtected: true, ActionManageUsers: true, ActionEnrollHosts: true,
 	},
 	RolePlatformAdmin: {ActionManageTenants: true},
 }

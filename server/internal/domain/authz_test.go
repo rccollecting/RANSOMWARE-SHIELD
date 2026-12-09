@@ -12,11 +12,11 @@ func TestCanMatrix(t *testing.T) {
 		allowed []domain.Action
 	}{
 		{domain.RoleViewer, []domain.Action{domain.ActionView}},
-		{domain.RoleAnalyst, []domain.Action{domain.ActionView, domain.ActionComment, domain.ActionMarkFalsePositive}},
+		{domain.RoleAnalyst, []domain.Action{domain.ActionView, domain.ActionComment, domain.ActionMarkFalsePositive, domain.ActionEnrollHosts}},
 		{domain.RoleApprover, []domain.Action{domain.ActionView, domain.ActionComment, domain.ActionMarkFalsePositive, domain.ActionApprove}},
 		{domain.RoleOwner, []domain.Action{
 			domain.ActionView, domain.ActionComment, domain.ActionMarkFalsePositive, domain.ActionApprove,
-			domain.ActionMarkProtected, domain.ActionManageUsers,
+			domain.ActionMarkProtected, domain.ActionManageUsers, domain.ActionEnrollHosts,
 		}},
 		{domain.RolePlatformAdmin, []domain.Action{domain.ActionManageTenants}},
 	}

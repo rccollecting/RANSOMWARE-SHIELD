@@ -26,6 +26,9 @@ var seedSQL = map[string]func(t, host, inc string) string{
 	"enrollment_tokens": func(t, _, _ string) string {
 		return fmt.Sprintf(`INSERT INTO enrollment_tokens (tenant_id, token_hash, expires_at) VALUES ('%s', decode(replace('%s','-',''),'hex'), now())`, t, t)
 	},
+	"tenant_keys": func(t, _, _ string) string {
+		return fmt.Sprintf(`INSERT INTO tenant_keys (tenant_id, signing_key_enc, nats_account_jwt, nats_account_seed_enc) VALUES ('%s', '\x00', 'jwt', '\x00')`, t)
+	},
 	"policies": func(t, _, _ string) string {
 		return fmt.Sprintf(`INSERT INTO policies (tenant_id, version, body) VALUES ('%s', 1, '{}')`, t)
 	},
