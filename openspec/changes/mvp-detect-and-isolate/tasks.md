@@ -132,11 +132,11 @@ Tests: `cd contracts/policyguard && go test ./...`; corre en ubuntu.
 ### PR 1.5 Sobre firmado con lista de firmas, anti-replay y política v1 (~350 líneas, depende de: 1.3)
 Meta: sobre `{payload, sigs[]}` Ed25519, verificación y política v1 con defaults embebidos. Los guardrails entran en 1.5b.
 Specs: `risk-scoring` Política versionada ("Servidor inalcanzable", "Política vieja", "Política corrupta"); `host-isolation` órdenes inválidas; `product-security` "Sobre firmado con lista de firmas" (decisión C2).
-- [ ] 1.5.1 Test primero: firma inválida, `seq` menor o igual, vencido, otro tenant, tolerancia de reloj ±5 min; sobre con firma del tenant más otra de `kid` desconocido se acepta; `sigs` vacío y todas inválidas se rechazan
-- [ ] 1.5.2 Crear `agent/internal/domain/envelope.go` (verificación sobre bytes exactos; acepta con al menos una firma válida de la clave del tenant fijada, ignora `kid` desconocido) y `policy.go` (campos de design §4.6)
-- [ ] 1.5.3 Embeber defaults en `agent/internal/domain/policy_default.go`
-- [ ] 1.5.4 Test de re-verificación de política cacheada que no valida: arranca en sombra con defaults
-- [ ] 1.5.5 Rechazar `kind` de sobre desconocido (design §4.6)
+- [x] 1.5.1 Test primero: firma inválida, `seq` menor o igual, vencido, otro tenant, tolerancia de reloj ±5 min; sobre con firma del tenant más otra de `kid` desconocido se acepta; `sigs` vacío y todas inválidas se rechazan
+- [x] 1.5.2 Crear `agent/internal/domain/envelope.go` (verificación sobre bytes exactos; acepta con al menos una firma válida de la clave del tenant fijada, ignora `kid` desconocido) y `policy.go` (campos de design §4.6)
+- [x] 1.5.3 Embeber defaults en `agent/internal/domain/policy_default.go`
+- [x] 1.5.4 Test de re-verificación de política cacheada que no valida: arranca en sombra con defaults
+- [x] 1.5.5 Rechazar `kind` de sobre desconocido (design §4.6)
 Tests: tabla de sobres inválidos, ninguno se aplica.
 
 ### PR 1.5b Límites al recibir y cargar una política (~320 líneas, depende de: 1.5, 1.4b)
