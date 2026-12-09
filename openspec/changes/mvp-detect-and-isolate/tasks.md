@@ -560,7 +560,15 @@ Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos
 - [x] 1.34.4 Dockerfile de `shieldd`
 - [x] 1.34.5 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz` (solo CI; en local se validó `config -q`; workflow `deploy.yml`)
 - [x] 1.34.6 Test: con `SHIELD_ENV=production` y la master key como variable de entorno, el contenedor `api` no arranca (1.9b) (solo CI: `deploy/test/prod-refuses-env-secret.sh`, necesita la imagen)
+- [ ] 1.34.7 `shieldd healthcheck` (GET `/healthz` en `SHIELD_LISTEN_ADDR`; la imagen distroless no tiene shell ni curl) y `/healthz` también en `ingest` y `worker`
+- [ ] 1.34.8 `app.Load` exige `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`: `api`, `ingest` y `worker` no montan la contraseña del dueño de la base
+- [ ] 1.34.9 Generar en el bootstrap los archivos públicos de NATS en `deploy/nats/auth/` (JWT del operador y cuenta de sistema, `RenderServerFiles`)
+- [ ] 1.34.10 `output: 'standalone'` en `web/next.config.ts` para la imagen `web`
+- [ ] 1.34.11 Validar la sintaxis del Caddyfile en CI (`caddy validate` con la imagen fijada por digest) y definir en el design el header `X-Client-Cert-Sha256`
 Tests: `down` y `up` conservan datos; HTTP plano redirige.
+Notas:
+- El ejemplo de configuración se llama `deploy/env.example` (no `.env.example`): una regla de permisos de la sesión bloquea escribir rutas `.env*` y no se esquiva. Uso: `cp deploy/env.example deploy/.env`.
+- Caddy escucha en 8080/8443 sin capacidades; compose publica 80/443. La redirección a HTTPS está escrita a mano.
 
 ### PR 1.34b Restricción de la consola por red y backups (~330 líneas, depende de: 1.34, 1.13b)
 Meta: `app.<dom>` restringible a oficina o VPN, sin cortar enrolamiento, API móvil ni el canal de agentes; backups de base y de secretos.
