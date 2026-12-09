@@ -91,8 +91,16 @@ func Decide(a Assessment, p Policy, h HostProfile, ks KillSwitch) []Action {
 	if !a.Changed || a.Level <= a.Previous || a.Level < LevelHigh {
 		return nil
 	}
-	responding := p.Mode == ModeEnforce && p.AutoEnabled && !ks.Active
+	// Shadow mode and the kill switch only record. In enforce mode,
+	// AutoEnabled means "may act without a human": when off, High and
+	// Critical ask for human approval and nothing executes.
+	live := p.Mode == ModeEnforce && !ks.Active
+	responding := live && p.AutoEnabled
 	out := []Action{{Kind: ActionOpenIncident}}
+
+	if live && !p.AutoEnabled {
+		return append(out, Action{Kind: ActionRequestApproval})
+	}
 
 	if a.Level == LevelHigh {
 		if responding {

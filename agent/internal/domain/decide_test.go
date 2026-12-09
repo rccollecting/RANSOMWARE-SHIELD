@@ -132,7 +132,7 @@ func TestDecideMatrixInvariants(t *testing.T) {
 							if !responding && a.Executable() {
 								t.Errorf("non-responding context returned executable %v (%v %v %v %v)", a.Kind, lvl, prot, mode, auto)
 							}
-							if !responding && a.Kind == domain.ActionRequestApproval {
+							if (mode == domain.ModeShadow || ks) && a.Kind == domain.ActionRequestApproval {
 								t.Errorf("non-responding context requested approval (%v)", lvl)
 							}
 						}
@@ -157,7 +157,6 @@ func TestDecideShadowReportsWouldHaveDone(t *testing.T) {
 		ks   bool
 	}{
 		{"shadow", domain.DefaultPolicy(), false},
-		{"enforce but auto off", domain.Policy{Mode: domain.ModeEnforce}, false},
 		{"enforce but kill switch", enforce(), true},
 	}
 	for _, tc := range tests {
@@ -206,6 +205,41 @@ func TestDecideOnlyOnUpwardLevelChange(t *testing.T) {
 	down := domain.Assessment{Level: domain.LevelHigh, Previous: domain.LevelCritical, Changed: true}
 	if as := domain.Decide(down, enforce(), domain.HostProfile{}, domain.KillSwitch{}); len(as) != 0 {
 		t.Fatalf("dropping a level triggers nothing: %v", kinds(as))
+	}
+}
+
+// Full table: mode x auto x protected x level x kill switch.
+func TestDecideAutoEnabledMeansActingWithoutHuman(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []domain.Mode{domain.ModeShadow, domain.ModeEnforce} {
+		for _, auto := range []bool{false, true} {
+			for _, prot := range []bool{false, true} {
+				for _, lvl := range []domain.Level{domain.LevelLow, domain.LevelMedium, domain.LevelHigh, domain.LevelCritical} {
+					for _, ks := range []bool{false, true} {
+						got := kinds(domain.Decide(up(lvl, 10, "x.exe"),
+							domain.Policy{Mode: mode, AutoEnabled: auto},
+							domain.HostProfile{Protected: prot}, domain.KillSwitch{Active: ks}))
+						var want []domain.ActionKind
+						inc := domain.ActionOpenIncident
+						switch {
+						case lvl < domain.LevelHigh:
+							want = nil
+						case mode == domain.ModeShadow || ks:
+							want = []domain.ActionKind{inc, domain.ActionLogWouldHave}
+						case !auto, lvl == domain.LevelHigh: // human in the loop
+							want = []domain.ActionKind{inc, domain.ActionRequestApproval}
+						case prot:
+							want = []domain.ActionKind{inc, domain.ActionKillTree, domain.ActionCutSMB, domain.ActionRequestApproval}
+						default:
+							want = []domain.ActionKind{inc, domain.ActionKillTree, domain.ActionCutSMB, domain.ActionIsolateFull}
+						}
+						if !slices.Equal(got, want) {
+							t.Errorf("mode=%v auto=%v prot=%v lvl=%v ks=%v: got %v want %v", mode, auto, prot, lvl, ks, got, want)
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
