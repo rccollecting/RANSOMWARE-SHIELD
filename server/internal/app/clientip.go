@@ -39,13 +39,15 @@ func inPrefixes(ip netip.Addr, prefixes []netip.Prefix) bool {
 // honored only when the TCP peer is a trusted proxy; then the rightmost entry
 // that is not itself a trusted proxy wins, so a client cannot forge the value
 // by prepending addresses. Anything else falls back to the peer.
-func (a *Auth) clientIP(r *http.Request) string {
+func (a *Auth) clientIP(r *http.Request) string { return clientIPOf(r, a.TrustedProxies) }
+
+func clientIPOf(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	peer, err := netip.ParseAddr(host)
-	if err != nil || !inPrefixes(peer, a.TrustedProxies) {
+	if err != nil || !inPrefixes(peer, trusted) {
 		return host
 	}
 	var chain []string
@@ -57,7 +59,7 @@ func (a *Auth) clientIP(r *http.Request) string {
 		if err != nil {
 			return host // garbage from the right: do not guess
 		}
-		if !inPrefixes(ip, a.TrustedProxies) {
+		if !inPrefixes(ip, trusted) {
 			return ip.Unmap().String()
 		}
 	}

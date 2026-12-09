@@ -110,6 +110,7 @@ func routes(db *sql.DB, masterKey []byte, trustedProxies []netip.Prefix) http.Ha
 		Issuer: "Ransomware Shield", TrustedProxies: trustedProxies,
 	}
 	auth.Routes(root)
+	mountEnrollment(root, auth, db, masterKey, trustedProxies)
 	root.Handle("/", app.NewHandler(dbPinger{db}))
 	return root
 }

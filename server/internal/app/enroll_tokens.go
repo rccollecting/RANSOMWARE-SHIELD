@@ -29,12 +29,17 @@ type Enrollment struct {
 	Auth   *Auth
 	Tokens TokenStore
 	Now    func() time.Time
+
+	Enroll *AgentEnroller // nil leaves POST /api/v1/agent/enroll unregistered
 }
 
 // Routes registers the enrollment endpoints on mux.
 func (e *Enrollment) Routes(mux *http.ServeMux) {
 	create := e.Auth.Authenticate(e.Auth.Require(domain.ActionEnrollHosts)(http.HandlerFunc(e.createTokens)))
 	mux.Handle("POST /api/v1/enrollment-tokens", create)
+	if e.Enroll != nil {
+		mux.HandleFunc("POST /api/v1/agent/enroll", e.Enroll.handle)
+	}
 }
 
 // decodeJSON reads a bounded JSON body and returns the error to the caller.

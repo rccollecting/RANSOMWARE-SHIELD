@@ -315,11 +315,11 @@ Tests: `go test -tags=integration` con testcontainers NATS.
 ### PR 1.15 Enrolamiento: tokens y endpoint (~390 líneas, depende de: 1.2, 1.12, 1.13, 1.14)
 Meta: token de un solo uso, endpoint `agent/enroll` y respuesta completa.
 Specs: `agent-enrollment` "Enrolamiento con token de un solo uso" ("exitoso", "reutilizado o vencido").
-- [ ] 1.15.1 Test primero: segundo uso del token falla; token vencido falla; host no se crea en ambos
-- [ ] 1.15.2 Crear `enrollment_tokens` repo con `UPDATE ... SET used_at` atómico y TTL 72 h (hash guardado)
-- [ ] 1.15.3 Handler `POST /api/v1/agent/enroll`: firma cert del CSR, JWT NATS, política firmada, secreto break-glass, `agents_url`, `server_ips`
-- [ ] 1.15.4 Handler web: `POST /api/v1/enrollment-tokens` (uno o lote de N en CSV)
-- [ ] 1.15.5 Test: enrolamiento concurrente con el mismo token deja un solo host
+- [x] 1.15.1 Test primero: segundo uso del token falla; token vencido falla; host no se crea en ambos
+- [x] 1.15.2 Crear `enrollment_tokens` repo con `UPDATE ... SET used_at` atómico y TTL 72 h (hash guardado)
+- [x] 1.15.3 Handler `POST /api/v1/agent/enroll`: firma cert del CSR, JWT NATS, política firmada, secreto break-glass, `agents_url`, `server_ips`
+- [x] 1.15.4 Handler web: `POST /api/v1/enrollment-tokens` (uno o lote de N en CSV)
+- [x] 1.15.5 Test: enrolamiento concurrente con el mismo token deja un solo host
 Tests: integración Postgres + PKI.
 
 ### PR 1.16 Ingest de eventos (~380 líneas, depende de: 1.10, 1.14)
