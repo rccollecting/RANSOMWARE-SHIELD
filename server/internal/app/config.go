@@ -2,10 +2,9 @@ package app
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
-	"os"
-	"strings"
 )
 
 // Config is the process configuration read from the environment.
@@ -13,6 +12,7 @@ type Config struct {
 	Env        string // "production" (default) or "dev"
 	ListenAddr string
 	DB         DBConfig
+	MasterKey  string // base64, from SHIELD_MASTER_KEY_FILE; never logged
 }
 
 // DBConfig holds Postgres connection settings. OwnerUser runs migrations,
@@ -29,6 +29,11 @@ type DBConfig struct {
 // Load reads the configuration. getenv is injected so tests need no process env.
 // Errors always name the offending variable.
 func Load(getenv func(string) string) (Config, error) {
+	return LoadWith(getenv, slog.Default())
+}
+
+// LoadWith is Load with an explicit logger for warnings (never logs values).
+func LoadWith(getenv func(string) string, log *slog.Logger) (Config, error) {
 	def := func(key, fallback string) string {
 		if v := getenv(key); v != "" {
 			return v
@@ -50,38 +55,24 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("SHIELD_ENV must be \"production\" or \"dev\", got %q", cfg.Env)
 	}
 
-	pw, err := readPlainOrFile(getenv, "POSTGRES_PASSWORD")
-	if err != nil {
-		return Config{}, err
+	// Resolve every known secret, not only the ones this subcommand uses, so a
+	// forbidden environment secret is always refused in production.
+	res := secretResolver{getenv: getenv, production: cfg.Env == "production", log: log}
+	secrets := make(map[string]string, len(secretVars))
+	for _, name := range secretVars {
+		v, err := res.get(name)
+		if err != nil {
+			return Config{}, err
+		}
+		secrets[name] = v
 	}
-	if pw == "" {
+	if secrets["POSTGRES_PASSWORD"] == "" {
 		return Config{}, fmt.Errorf("missing required variable POSTGRES_PASSWORD (or POSTGRES_PASSWORD_FILE)")
 	}
-	cfg.DB.OwnerPassword = pw
-
-	// Optional here: only needed to give the app role a login.
-	app, err := readPlainOrFile(getenv, "SHIELD_DB_APP_PASSWORD")
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.DB.AppPassword = app
+	cfg.DB.OwnerPassword = secrets["POSTGRES_PASSWORD"]
+	cfg.DB.AppPassword = secrets["SHIELD_DB_APP_PASSWORD"] // optional here: only gives the app role a login
+	cfg.MasterKey = secrets["SHIELD_MASTER_KEY"]
 	return cfg, nil
-}
-
-// readPlainOrFile returns NAME, or the contents of NAME_FILE when NAME is empty.
-func readPlainOrFile(getenv func(string) string, name string) (string, error) {
-	if v := getenv(name); v != "" {
-		return v, nil
-	}
-	path := getenv(name + "_FILE")
-	if path == "" {
-		return "", nil
-	}
-	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-controlled configuration
-	if err != nil {
-		return "", fmt.Errorf("%s_FILE: cannot read %s: %w", name, path, err)
-	}
-	return strings.TrimRight(string(b), "\r\n"), nil
 }
 
 // DSN builds a connection string for the given user and password.

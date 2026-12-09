@@ -26,7 +26,7 @@ func TestLoadMissingPostgresPasswordNamesVariable(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
-	cfg, err := Load(env(map[string]string{"POSTGRES_PASSWORD": "pw"}))
+	cfg, err := Load(env(map[string]string{"POSTGRES_PASSWORD_FILE": writeSecret(t, "pw", "pw", 0o400)}))
 	if err != nil {
 		t.Fatal(err)
 	}

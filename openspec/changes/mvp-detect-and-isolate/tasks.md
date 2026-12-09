@@ -204,11 +204,11 @@ Tests: unit de config en CI; integración con Docker en CI ubuntu.
 ### PR 1.9b Secretos por archivo `*_FILE` y arranque seguro (~300 líneas, depende de: 1.9)
 Meta: en producción ningún secreto viaja por variable de entorno.
 Specs: `product-security` "Secretos del plano de control" ("Master key en variable de entorno", "Archivo secreto con permisos amplios"); design §18.5, ADR 17.
-- [ ] 1.9b.1 Test primero: con `SHIELD_ENV=production`, `SHIELD_MASTER_KEY` en el entorno no arranca y el mensaje dice usar `SHIELD_MASTER_KEY_FILE`; un archivo legible por otros no arranca y nombra el archivo; con `*_FILE` válido arranca; en `dev` se permite el entorno con advertencia
-- [ ] 1.9b.2 Crear `server/internal/app/secrets.go`: resuelve `X_FILE` para `SHIELD_MASTER_KEY`, `POSTGRES_PASSWORD`, `SMTP_PASSWORD`, `ABUSECH_AUTH_KEY`, `ANTHROPIC_API_KEY`, `PUSH_*` y `AUDIT_S3_*`; recorta el salto de línea final; nunca loguea valores
-- [ ] 1.9b.3 Chequeo de permisos del archivo (`0400` o `0600`, dueño del proceso) y del directorio de secretos
-- [ ] 1.9b.4 Actualizar `config.go`: errores que nombran la variable o el archivo
-- [ ] 1.9b.5 Test: `/readyz` y los logs no exponen valores de secretos
+- [x] 1.9b.1 Test primero: con `SHIELD_ENV=production`, `SHIELD_MASTER_KEY` en el entorno no arranca y el mensaje dice usar `SHIELD_MASTER_KEY_FILE`; un archivo legible por otros no arranca y nombra el archivo; con `*_FILE` válido arranca; en `dev` se permite el entorno con advertencia
+- [x] 1.9b.2 Crear `server/internal/app/secrets.go`: resuelve `X_FILE` para `SHIELD_MASTER_KEY`, `POSTGRES_PASSWORD`, `SMTP_PASSWORD`, `ABUSECH_AUTH_KEY`, `ANTHROPIC_API_KEY`, `PUSH_*` y `AUDIT_S3_*`; recorta el salto de línea final; nunca loguea valores
+- [x] 1.9b.3 Chequeo de permisos del archivo (`0400` o `0600`, dueño del proceso) y del directorio de secretos
+- [x] 1.9b.4 Actualizar `config.go`: errores que nombran la variable o el archivo
+- [x] 1.9b.5 Test: `/readyz` y los logs no exponen valores de secretos
 Tests: unit con `t.TempDir()` y `os.Chmod` (chequeo de permisos con `//go:build !windows`).
 
 ### PR 1.10 Migraciones E1 restantes y RLS forzada (~330 líneas SQL, depende de: 1.9)
