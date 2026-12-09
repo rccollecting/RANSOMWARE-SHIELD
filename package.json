@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit contracts/gen/ts/shield.v1.d.ts"
   },
   "devDependencies": {
-    "@redocly/cli": "2.88.0",
+    "@redocly/cli": "2.87.0",
     "openapi-typescript": "7.13.0",
     "typescript": "5.9.3"
   }

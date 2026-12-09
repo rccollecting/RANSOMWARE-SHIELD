@@ -1,5 +1,3 @@
 packages:
   - web
   - mobile
-minimumReleaseAgeExclude:
-  - '@redocly/cli@2.88.0'

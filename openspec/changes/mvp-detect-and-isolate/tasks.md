@@ -94,6 +94,7 @@ Specs: `endpoint-detection` (forma de Signal), `agent-enrollment` (heartbeat, po
 - [x] 1.2.3 Configurar `oapi-codegen` a `contracts/gen/go` y `openapi-typescript` a `contracts/gen/ts`, con script `scripts/gen.sh` (o `pnpm gen`)
 - [x] 1.2.4 Agregar job de CI que regenera y falla si hay diff
 - [x] 1.2.5 Test: validar el YAML con un linter OpenAPI y compilar `contracts/gen/go`
+Nota: size:exception aprobada por el CISO (contrato declarativo, ~460 líneas de YAML).
 Tests: CI de drift rojo si se edita el YAML sin regenerar.
 
 ## 2. Pista A: dominio y pipeline del agente (Linux)
