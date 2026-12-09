@@ -344,11 +344,11 @@ Tests: integración con NATS y Postgres reales.
 ### PR 1.17 Heartbeat, distribución de política y `heartbeat_lost` (~340 líneas, depende de: 1.16)
 Meta: `hb.*`, `rpc.policy.get`, versión aplicada, hosts sin contacto.
 Specs: `agent-enrollment` "Heartbeat" (heartbeat perdido), "Distribución de política" (nueva versión).
-- [ ] 1.17.1 Test primero: N heartbeats perdidos marcan "sin contacto" y registran la señal; `policy_version_applied` se actualiza
-- [ ] 1.17.2 Responder `hb.<agent>` con `server_time`, `policy_version`, `killswitch_epoch`, `pending_cmds`, `server_ips`
-- [ ] 1.17.3 Responder `rpc.policy.get` con el sobre firmado de la versión vigente
-- [ ] 1.17.4 Cron del worker: marca hosts mudos y crea señal `heartbeat_lost` del lado servidor
-- [ ] 1.17.5 `server/internal/app/worker.go` esqueleto con `shieldd worker`
+- [x] 1.17.1 Test primero: N heartbeats perdidos marcan "sin contacto" y registran la señal; `policy_version_applied` se actualiza
+- [x] 1.17.2 Responder `hb.<agent>` con `server_time`, `policy_version`, `killswitch_epoch`, `pending_cmds`, `server_ips`
+- [x] 1.17.3 Responder `rpc.policy.get` con el sobre firmado de la versión vigente
+- [x] 1.17.4 Cron del worker: marca hosts mudos y crea señal `heartbeat_lost` del lado servidor
+- [x] 1.17.5 `server/internal/app/worker.go` esqueleto con `shieldd worker`
 Tests: integración con reloj inyectado.
 
 ### PR 1.18 Incidentes (~380 líneas, depende de: 1.16)
