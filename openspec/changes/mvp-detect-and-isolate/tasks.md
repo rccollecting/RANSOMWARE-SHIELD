@@ -173,10 +173,10 @@ Tests: `go test ./...` en `agent` y `contracts/policyguard`; `bash scripts/gen.s
 ### PR 1.7 Replay de trazas y gate de FP (~320 líneas, depende de: 1.6)
 Meta: trazas JSONL benignas y maliciosas como gate de CI.
 Specs: `risk-scoring` "Calibración en piloto" (medición previa); `endpoint-detection` "Renombrado masivo".
-- [ ] 1.7.1 Crear `agent/internal/app/replay.go` que lee `agent/testdata/traces/*.jsonl` a señales con timestamps
-- [ ] 1.7.2 Crear trazas benignas: backup, Windows Update, compilación, extracción 7-Zip, sync de OneDrive
-- [ ] 1.7.3 Crear traza maliciosa sintética (canario; shadow delete + masiva + ráfaga)
-- [ ] 1.7.4 Test gate: 0 Critical en benignas y Critical en la maliciosa; falla el CI si cambia
+- [x] 1.7.1 Crear `agent/internal/app/replay.go` que lee `agent/testdata/traces/*.jsonl` a señales con timestamps
+- [x] 1.7.2 Crear trazas benignas: backup, Windows Update, compilación, extracción 7-Zip, sync de OneDrive
+- [x] 1.7.3 Crear traza maliciosa sintética (canario; shadow delete + masiva + ráfaga)
+- [x] 1.7.4 Test gate: 0 Critical en benignas y Critical en la maliciosa; falla el CI si cambia
 Tests: el replay corre en ubuntu.
 
 ### PR 1.8 Store bbolt: outbox, política, estado (~350 líneas, depende de: 1.6)

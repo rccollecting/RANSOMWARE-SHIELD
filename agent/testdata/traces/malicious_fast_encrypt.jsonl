@@ -1,0 +1,13 @@
+{"at_ms":0,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":500,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":1000,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":1000,"type":"extension_change_burst","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":1500,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":2000,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":2000,"type":"extension_change_burst","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":2000,"type":"shadow_copy_delete_cmd","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":2500,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":3000,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":3000,"type":"extension_change_burst","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":3500,"type":"mass_file_modification","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
+{"at_ms":4000,"type":"extension_change_burst","pid":9200,"image":"C:\\Users\\victim\\AppData\\Roaming\\sim3.exe"}
