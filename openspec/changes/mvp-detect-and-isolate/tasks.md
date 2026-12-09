@@ -297,11 +297,11 @@ Tests: unit; vector de prueba compartido sin que agent y server se importen.
 ### PR 1.13b Rotación de la master key y CA raíz fuera de línea (~350 líneas, depende de: 1.13, 1.12)
 Meta: `shieldd secrets rotate-master`, raíz exportada fuera del servidor y runbook de secretos.
 Specs: `product-security` "Secretos del plano de control" ("Rotación de la master key"); design §18.5; threat-model CP-6.
-- [ ] 1.13b.1 Test primero: cada valor cifrado guarda la versión de la clave; tras rotar, todo queda re-cifrado con la nueva, la vieja ya no descifra y los agentes siguen conectando (certificados y firmas intactos)
-- [ ] 1.13b.2 Formato de valor cifrado versionado (`v<N>:...`) en TOTP de usuarios, claves de tenant y CA emisora, con migración de datos
-- [ ] 1.13b.3 `shieldd secrets rotate-master` (transaccional y reanudable)
-- [ ] 1.13b.4 `shieldd pki init` exporta la CA raíz a un medio externo y la borra del servidor; `/readyz` y `shieldd doctor` advierten si la encuentran en `SHIELD_SECRETS_DIR` (`C:\ProgramData\Shield\secrets` en Windows, `deploy/secrets/` en la alternativa Linux)
-- [ ] 1.13b.5 Crear `docs/runbooks/secrets.md` (rotación de master key, contraseña de base, claves de API y SMTP; backup cifrado con `age` con la clave privada fuera del servidor)
+- [x] 1.13b.1 Test primero: cada valor cifrado guarda la versión de la clave; tras rotar, todo queda re-cifrado con la nueva, la vieja ya no descifra y los agentes siguen conectando (certificados y firmas intactos)
+- [x] 1.13b.2 Formato de valor cifrado versionado (`v<N>:...`) en TOTP de usuarios, claves de tenant y CA emisora, con migración de datos
+- [x] 1.13b.3 `shieldd secrets rotate-master` (transaccional y reanudable)
+- [x] 1.13b.4 `shieldd pki init` exporta la CA raíz a un medio externo y la borra del servidor; `/readyz` y `shieldd doctor` advierten si la encuentran en `SHIELD_SECRETS_DIR` (`C:\ProgramData\Shield\secrets` en Windows, `deploy/secrets/` en la alternativa Linux)
+- [x] 1.13b.5 Crear `docs/runbooks/secrets.md` (rotación de master key, contraseña de base, claves de API y SMTP; backup cifrado con `age` con la clave privada fuera del servidor)
 Tests: integración Postgres; unit del formato versionado.
 
 ### PR 1.14 NATS: cuentas por tenant y emisor de JWT (~380 líneas, depende de: 1.13)
