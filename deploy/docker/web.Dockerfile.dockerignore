@@ -1,0 +1,11 @@
+**/.git
+**/node_modules
+**/.next
+agent
+server
+tools
+contracts
+docs
+openspec
+deploy
+**/.env*

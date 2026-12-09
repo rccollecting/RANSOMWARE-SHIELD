@@ -554,12 +554,12 @@ Tests: humo del release en CI windows; laboratorio.
 ### PR 1.34 Deploy con docker compose (~330 líneas, depende de: 1.9, 1.9b, 1.15)
 Meta: servidor completo desde `.env.example`, con secretos por archivo.
 Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos", "Reinicio", "Variable obligatoria faltante", "Servicio caído"; `product-security` "Secretos del plano de control".
-- [ ] 1.34.1 Crear `deploy/docker-compose.yml` y `docker-compose.dev.yml` (caddy, nats, postgres, api, ingest, worker) con healthchecks y `secrets:` montados desde `deploy/secrets/` en `/run/secrets` con modo `0400`
-- [ ] 1.34.2 Crear `deploy/.env.example` solo con configuración no secreta y rutas `*_FILE` (variables del design §2); `deploy/secrets/README.md` con la lista de archivos secretos esperados
-- [ ] 1.34.3 Crear `deploy/caddy/Caddyfile` (agents.<dom> con client auth obligatorio, app.<dom> TLS normal, redirección HTTP)
-- [ ] 1.34.4 Dockerfile de `shieldd`
-- [ ] 1.34.5 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz`
-- [ ] 1.34.6 Test: con `SHIELD_ENV=production` y la master key como variable de entorno, el contenedor `api` no arranca (1.9b)
+- [x] 1.34.1 Crear `deploy/docker-compose.yml` y `docker-compose.dev.yml` (caddy, nats, postgres, api, ingest, worker) con healthchecks y `secrets:` montados desde `deploy/secrets/` en `/run/secrets` con modo `0400`
+- [x] 1.34.2 Crear `deploy/.env.example` solo con configuración no secreta y rutas `*_FILE` (variables del design §2); `deploy/secrets/README.md` con la lista de archivos secretos esperados
+- [x] 1.34.3 Crear `deploy/caddy/Caddyfile` (agents.<dom> con client auth obligatorio, app.<dom> TLS normal, redirección HTTP)
+- [x] 1.34.4 Dockerfile de `shieldd`
+- [x] 1.34.5 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz` (solo CI; en local se validó `config -q`; workflow `deploy.yml`)
+- [x] 1.34.6 Test: con `SHIELD_ENV=production` y la master key como variable de entorno, el contenedor `api` no arranca (1.9b) (solo CI: `deploy/test/prod-refuses-env-secret.sh`, necesita la imagen)
 Tests: `down` y `up` conservan datos; HTTP plano redirige.
 
 ### PR 1.34b Restricción de la consola por red y backups (~330 líneas, depende de: 1.34, 1.13b)

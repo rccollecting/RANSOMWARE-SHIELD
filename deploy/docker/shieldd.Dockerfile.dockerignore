@@ -1,0 +1,12 @@
+**/.git
+**/node_modules
+**/.next
+web
+mobile
+docs
+openspec
+deploy
+**/*_test.go
+**/testdata
+**/.env*
+deploy/secrets

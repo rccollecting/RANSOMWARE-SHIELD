@@ -1,0 +1,82 @@
+# Edge proxy. Listens on unprivileged ports (8080/8443); compose maps 80/443.
+# Because of that mapping, automatic redirects would point at :8443, so they are
+# disabled and the HTTP-to-HTTPS redirect is written explicitly below.
+{
+	email {$ACME_EMAIL}
+	http_port 8080
+	https_port 8443
+	auto_https disable_redirects
+	# Dev overlay sets this to "local_certs"; empty in production.
+	{$SHIELD_CADDY_LOCAL_CERTS:}
+	servers {
+		protocols h1 h2
+	}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+}
+
+# Plain HTTP never serves content.
+http://{$SHIELD_APP_DOMAIN}, http://{$SHIELD_AGENTS_DOMAIN} {
+	redir https://{host}{uri} permanent
+}
+
+# Agents: client certificate mandatory, verified against the issuing CA that
+# `shieldd pki init` wrote. No certificate, no TLS session.
+{$SHIELD_AGENTS_DOMAIN} {
+	import security_headers
+	tls {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /run/secrets/issuing.crt
+		}
+	}
+
+	# NATS WebSocket. The upstream sees "/".
+	handle_path /nats {
+		reverse_proxy nats:8443 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Client-Cert-Sha256 {http.request.tls.client.fingerprint}
+		}
+	}
+
+	# Agent HTTP routes (intel bundles, certificate renewal).
+	handle /v1/* {
+		reverse_proxy api:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Client-Cert-Sha256 {http.request.tls.client.fingerprint}
+		}
+	}
+
+	handle {
+		respond "not found" 404
+	}
+}
+
+# Console and API: normal TLS. The web app sets its own CSP (per-request nonce).
+{$SHIELD_APP_DOMAIN} {
+	import security_headers
+
+	handle /api/v1/* {
+		reverse_proxy api:8080 {
+			# Overwrite, never append: nothing from the client is trusted.
+			header_up X-Forwarded-For {remote_host}
+			header_up -X-Client-Cert-Sha256
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+}

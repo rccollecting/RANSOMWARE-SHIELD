@@ -75,6 +75,8 @@ desktop.ini
 !deploy/secrets/
 deploy/secrets/*
 !deploy/secrets/README.md
+# NATS public auth files rendered at bootstrap (operator JWT, system account)
+deploy/nats/auth/
 
 # ── Herramientas locales de agentes de IA ──────────────────────
 .claude/worktrees/

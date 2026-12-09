@@ -1,0 +1,87 @@
+name: deploy
+
+on:
+  pull_request:
+    paths: ["deploy/**", "server/**", ".github/workflows/deploy.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/**", "server/**", ".github/workflows/deploy.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: compose config, dev smoke, production refusal
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: throwaway dev config and secrets (never committed)
+        working-directory: deploy
+        run: |
+          cp env.example .env
+          mkdir -p secrets nats/auth
+          openssl rand -base64 32 > secrets/master_key
+          openssl rand -base64 32 > secrets/postgres_password
+          cp secrets/postgres_password secrets/postgres_superuser_password
+          openssl rand -base64 32 > secrets/db_app_password
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+            -keyout /dev/null -out secrets/issuing.crt -subj "/CN=ci-issuing" -days 1
+          cp secrets/issuing.crt secrets/root.crt
+          : > secrets/issuing.key.enc
+          # Dev only: the CI runner uid differs from the container uid.
+          chmod 0444 secrets/*
+
+      - name: docker compose config (base and dev overlay)
+        working-directory: deploy
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
+
+      - name: missing required variable names the variable
+        working-directory: deploy
+        run: |
+          mv .env .env.bak
+          grep -v '^SHIELD_APP_DOMAIN=' .env.bak > .env
+          if out="$(docker compose -f docker-compose.yml config -q 2>&1)"; then
+            echo "config succeeded without SHIELD_APP_DOMAIN" >&2; exit 1
+          fi
+          printf '%s\n' "$out" | grep -q 'SHIELD_APP_DOMAIN'
+          mv .env.bak .env
+
+      - name: build shieldd image
+        working-directory: deploy
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build api
+
+      - name: dev stack smoke (/healthz)
+        working-directory: deploy
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d api
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null; then ok=1; break; fi
+            sleep 3
+          done
+          if [ "${ok:-0}" != 1 ]; then
+            docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:18080/readyz
+
+      - name: production refuses the master key as an environment variable (1.34.6)
+        run: bash deploy/test/prod-refuses-env-secret.sh
+
+      - name: tear down
+        if: always()
+        working-directory: deploy
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v
+
+      - name: actions are pinned by SHA
+        run: bash scripts/check-pinned-actions.sh

@@ -1,0 +1,28 @@
+# Development overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Not for production. SHIELD_ENV=dev downgrades secret-file ownership checks to
+# warnings, Caddy uses its local CA, and the API is exposed on loopback only,
+# for smoke tests.
+
+x-dev-env: &dev-env
+  SHIELD_ENV: dev
+
+services:
+  migrate:
+    environment: *dev-env
+  ingest:
+    environment: *dev-env
+  worker:
+    environment: *dev-env
+  api:
+    environment: *dev-env
+    # Published ports do not work from internal-only networks, so the API also
+    # joins a plain bridge, bound to loopback.
+    networks: [backend, proxy, devpublish]
+    ports: ["127.0.0.1:18080:8080"]
+  caddy:
+    environment:
+      SHIELD_CADDY_LOCAL_CERTS: local_certs
+
+networks:
+  devpublish: {}

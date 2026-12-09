@@ -1,0 +1,254 @@
+# Shield control plane. Run from this directory with a populated .env:
+#   docker compose up -d
+# Hardening applies to every service: read-only root, no capabilities, no
+# privilege escalation, non-root user, resource limits, healthcheck.
+
+x-hardened: &hardened
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+# Shared by every shieldd process. The issuing CA material comes from
+# `shieldd pki init`; the offline root key is never mounted on the server.
+x-shieldd: &shieldd
+  <<: *hardened
+  image: shield/shieldd:local
+  build:
+    context: ..
+    dockerfile: deploy/docker/shieldd.Dockerfile
+  user: "65532:65532"
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  environment:
+    SHIELD_ENV: ${SHIELD_ENV:-production}
+    SHIELD_LISTEN_ADDR: ":8080"
+    SHIELD_SECRETS_DIR: /run/secrets
+    SHIELD_TRUSTED_PROXIES: ${SHIELD_PROXY_SUBNET:?SHIELD_PROXY_SUBNET is required}
+    SHIELD_PUBLIC_IPS: ${SHIELD_PUBLIC_IPS:-}
+    SHIELD_HEARTBEAT_SECONDS: ${SHIELD_HEARTBEAT_SECONDS:-15}
+    SHIELD_ADMIN_ALLOWED_CIDRS: ${SHIELD_ADMIN_ALLOWED_CIDRS:-}
+    POSTGRES_HOST: postgres
+    POSTGRES_DB: ${POSTGRES_DB:-shield}
+    POSTGRES_USER: ${POSTGRES_USER:-shield_owner}
+    SHIELD_MASTER_KEY_FILE: /run/secrets/master_key
+    POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    SHIELD_DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+  healthcheck:
+    # Needs `shieldd healthcheck` (GET /healthz on SHIELD_LISTEN_ADDR): the
+    # image has no shell and no curl by design.
+    test: ["CMD", "/shieldd", "healthcheck"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    start_period: 20s
+  mem_limit: 512m
+  cpus: 1.0
+  pids_limit: 256
+
+x-shieldd-secrets: &shieldd-secrets
+  - { source: master_key, mode: 0400, uid: "65532", gid: "65532" }
+  # Load() requires the owner password in every subcommand today.
+  - { source: postgres_password, mode: 0400, uid: "65532", gid: "65532" }
+  - { source: db_app_password, mode: 0400, uid: "65532", gid: "65532" }
+  - { source: issuing_crt, target: issuing.crt, mode: 0400, uid: "65532", gid: "65532" }
+  - { source: issuing_key_enc, target: issuing.key.enc, mode: 0400, uid: "65532", gid: "65532" }
+  - { source: root_crt, target: root.crt, mode: 0400, uid: "65532", gid: "65532" }
+
+services:
+  # One-shot: hands the named volumes to the unprivileged uid so every other
+  # service can run non-root with a read-only root filesystem.
+  volume-init:
+    <<: *hardened
+    image: caddy:2@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
+    restart: "no"
+    user: "0:0"
+    cap_add: [CHOWN]
+    command: ["chown", "-R", "65532:65532", "/vol/caddy_data", "/vol/caddy_config", "/vol/nats_data"]
+    volumes:
+      - caddy_data:/vol/caddy_data
+      - caddy_config:/vol/caddy_config
+      - nats_data:/vol/nats_data
+    networks: [backend]
+    mem_limit: 32m
+    pids_limit: 16
+
+  postgres:
+    <<: *hardened
+    image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    user: "70:70"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-shield}
+      POSTGRES_USER: ${POSTGRES_USER:-shield_owner}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
+    secrets:
+      - { source: postgres_superuser_password, mode: 0400, uid: "70", gid: "70" }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    tmpfs: ["/tmp:size=64m", "/var/run/postgresql:size=4m,uid=70,gid=70"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    shm_size: 128m
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 256
+
+  # One-shot with the OWNER role: migrations and the shield_app login.
+  migrate:
+    <<: *shieldd
+    restart: "no"
+    command: ["migrate"]
+    healthcheck: { disable: true }
+    secrets: *shieldd-secrets
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+
+  nats:
+    <<: *hardened
+    image: nats:2-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    user: "65532:65532"
+    command: ["-c", "/etc/nats/nats.conf"]
+    volumes:
+      - ./nats/nats.conf:/etc/nats/nats.conf:ro
+      # Public operator/system-account files rendered at bootstrap (not in git).
+      - ./nats/auth:/etc/nats/auth:ro
+      - nats_data:/data
+    tmpfs: ["/tmp:size=16m"]
+    # The client port 4222 is reachable only inside the internal networks, never published.
+    networks: [backend, proxy]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    depends_on:
+      volume-init: { condition: service_completed_successfully }
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+
+  api:
+    <<: *shieldd
+    command: ["api"]
+    secrets: *shieldd-secrets
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [backend, proxy]
+
+  ingest:
+    <<: *shieldd
+    command: ["ingest"]
+    secrets: *shieldd-secrets
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      nats: { condition: service_healthy }
+    networks: [backend]
+
+  worker:
+    <<: *shieldd
+    command: ["worker"]
+    secrets: *shieldd-secrets
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      nats: { condition: service_healthy }
+    # Outbound-capable network: push, feed and email (E2) leave from here only.
+    networks: [backend, egress]
+
+  web:
+    <<: *hardened
+    image: shield/web:local
+    build:
+      context: ..
+      dockerfile: deploy/docker/web.Dockerfile
+    user: "65532:65532"
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    tmpfs: ["/tmp:size=16m", "/app/web/.next/cache:size=64m,uid=65532,gid=65532"]
+    networks: [proxy]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 128
+
+  caddy:
+    <<: *hardened
+    image: caddy:2@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
+    user: "65532:65532"
+    # Unprivileged listen ports (8080/8443) mapped to 80/443: no capability needed.
+    ports:
+      - "${SHIELD_BIND_ADDR:-0.0.0.0}:${SHIELD_HTTP_PORT:-80}:8080"
+      - "${SHIELD_BIND_ADDR:-0.0.0.0}:${SHIELD_HTTPS_PORT:-443}:8443"
+    environment:
+      SHIELD_APP_DOMAIN: ${SHIELD_APP_DOMAIN:?SHIELD_APP_DOMAIN is required}
+      SHIELD_AGENTS_DOMAIN: ${SHIELD_AGENTS_DOMAIN:?SHIELD_AGENTS_DOMAIN is required}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+      SHIELD_CADDY_LOCAL_CERTS: ${SHIELD_CADDY_LOCAL_CERTS:-}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    # The trust pool for agent mTLS is the issuing CA written by `pki init`.
+    secrets:
+      - { source: issuing_crt, target: issuing.crt, mode: 0400, uid: "65532", gid: "65532" }
+    tmpfs: ["/tmp:size=16m"]
+    networks: [public, proxy]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      volume-init: { condition: service_completed_successfully }
+      api: { condition: service_started }
+      web: { condition: service_started }
+      nats: { condition: service_started }
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+
+networks:
+  # Postgres and the NATS client port live here only: no route out, nothing published.
+  backend:
+    internal: true
+  # Caddy to api/web/nats. Fixed subnet: SHIELD_TRUSTED_PROXIES is exactly this
+  # range, so X-Forwarded-For is believed only when set by Caddy.
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SHIELD_PROXY_SUBNET:?SHIELD_PROXY_SUBNET is required}
+  # Only Caddy: publishes 80/443 and reaches the ACME CA.
+  public: {}
+  # Only worker: outbound integrations (E2).
+  egress: {}
+
+volumes:
+  pgdata:
+  nats_data:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  master_key: { file: ./secrets/master_key }
+  postgres_password: { file: ./secrets/postgres_password }
+  postgres_superuser_password: { file: ./secrets/postgres_superuser_password }
+  db_app_password: { file: ./secrets/db_app_password }
+  issuing_crt: { file: ./secrets/issuing.crt }
+  issuing_key_enc: { file: ./secrets/issuing.key.enc }
+  root_crt: { file: ./secrets/root.crt }
