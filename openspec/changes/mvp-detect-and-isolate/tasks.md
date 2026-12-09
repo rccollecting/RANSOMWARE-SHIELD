@@ -588,6 +588,15 @@ Notas:
 - El ejemplo de configuración se llama `deploy/env.example` (no `.env.example`): una regla de permisos de la sesión bloquea escribir rutas `.env*` y no se esquiva. Uso: `cp deploy/env.example deploy/.env`.
 - Caddy escucha en 8080/8443 sin capacidades; compose publica 80/443. La redirección a HTTPS está escrita a mano.
 
+### PR 1.34r Paquete del servidor para Windows armado en CI (~250 líneas, depende de: 1.9)
+Meta: el servidor nunca compila; recibe un paquete armado y verificable por CI.
+Specs: `control-plane-deployment` (instalación limpia); `product-security` (SDLC seguro, cadena de suministro); design §19.
+- [ ] 1.34r.1 Workflow `server-package.yml` (push a `feat/**`, `main` y tags `v*`): `shieldd.exe` para `windows/amd64` con `CGO_ENABLED=0`, `-trimpath`, versión y commit por `-ldflags`; export estático de la consola cuando exista (1.34y); `deploy/windows/` y los runbooks
+- [ ] 1.34r.2 `SHA256SUMS` del paquete y SBOM CycloneDX de `shieldd` (herramienta fijada por versión y checksum); artefacto del workflow con retención de 14 días
+- [ ] 1.34r.3 En tags `v*`: GitHub Release con el paquete, los checksums y el SBOM; solo ese job tiene `contents: write`; el resto `contents: read`; acciones fijadas por SHA
+- [ ] 1.34r.4 Test: un script verifica en CI que el zip contiene lo esperado y que los checksums coinciden; la firma del binario queda para el gate del certificado de firma de código
+Tests: el propio workflow en CI.
+
 ### PR 1.34u `shieldd` en Windows: ACL de secretos y rutas por defecto (~300 líneas, depende de: 1.9b)
 Meta: en Windows el chequeo de archivos secretos deja de ser un no-op (hoy `perms_windows.go` devuelve `nil`) y los defaults apuntan a `%ProgramData%\Shield` y a loopback.
 Specs: `control-plane-deployment` "Secretos del host con ACL restrictivas" ("Archivo legible por Users", "Herencia activada"); `product-security` "Secretos del plano de control" ("Archivo secreto con permisos amplios"); design §19.3, §19.4; threat-model HOST-3.
