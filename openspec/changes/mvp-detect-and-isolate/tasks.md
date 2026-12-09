@@ -1,77 +1,93 @@
 # Tasks: MVP detectar y aislar (`mvp-detect-and-isolate`)
 
-Nota de forma: el skill pide < 530 palabras, pero este cambio tiene 64 slices. Cada tarea va en 1 línea y los detalles viven en `design.md` (se cita la sección). Numeración: `PR E.N` es el slice, `E.N.k` la tarea.
+Nota de forma: el skill pide < 530 palabras, pero este cambio tiene 90 slices. Cada tarea va en 1 línea y los detalles viven en `design.md` (se cita la sección). Numeración: `PR E.N` es el slice, `E.N.k` la tarea. Las letras (`1.4b`, `2.6c`) son slices agregados al integrar `product-security` y las decisiones del CISO del 2026-12-08 (C1 a C5), para no renumerar los existentes. `depende de: 1.1` significa 1.1a y 1.1b. Los archivos de migración se citan por nombre (`*_audit_log.sql`) porque goose les asigna el número al mergear.
 
 ## Review Workload Forecast
 
 | Field | Value |
 |-------|-------|
-| Estimated changed lines | 20.000 a 22.000 (E1: 12.000 a 13.000, E2: 8.000 a 9.000) |
+| Estimated changed lines | 29.500 a 31.000 (E1: 19.500 a 20.700, E2: 10.000 a 10.300) |
 | 400-line budget risk | High |
 | Chained PRs recommended | Yes |
-| Suggested split | 64 PRs de <= 400 líneas: 40 en Entrega 1 y 24 en Entrega 2 |
-| Delivery strategy | ask-on-risk |
-| Chain strategy | pending (sugerida: stacked-to-main, ver riesgos) |
+| Suggested split | 90 PRs de <= 400 líneas: 60 en Entrega 1 y 30 en Entrega 2 (26 slices nuevos por seguridad del producto y decisiones del CISO) |
+| Delivery strategy | auto-chain |
+| Chain strategy | stacked-to-main |
 
-Decision needed before apply: Yes
+Decision needed before apply: No
 Chained PRs recommended: Yes
-Chain strategy: pending
+Chain strategy: stacked-to-main
 400-line budget risk: High
 
-Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca `linguist-generated` y no cuenta para las 400 líneas; (b) vista web en vivo por polling cada 5 s (el design no fija mecanismo, cumple <= 10 s); (c) más de 2 PRs encadenados requieren PR tracker en borrador (chained-pr).
+Decisión del CISO (2026-12-08): `auto-chain` con `stacked-to-main`. `sdd-apply` implementa un slice autónomo por vez, con commits por unidad de trabajo, y cada PR se revierte solo. Más de 2 PRs encadenados requieren PR tracker en borrador (chained-pr).
+
+Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca `linguist-generated` y no cuenta para las 400 líneas; (b) vista web en vivo por polling cada 5 s (el design no fija mecanismo, cumple <= 10 s); (c) los límites numéricos de `policyguard` son valores INICIALES (decisión del CISO) y se calibran con los datos de sombra antes de E2 (2.24.6); (d) la seguridad del producto entra en el orden de entrega: CI de seguridad antes que todo (1.1b), `policyguard` antes de la política firmada (1.4b a 1.5b), auditoría y TOTP antes de cuatro ojos (1.11b, 1.12b), cuatro ojos antes de cualquier alta de allowlist o `protegido` (1.20b a 1.20d).
 
 ### Suggested Work Units
 
 | Unit | Goal | PRs | Notes |
 |------|------|-----|-------|
-| U1 | Repo listo + contratos | 1.1, 1.2 | Base de todo. Con 1.1 el repo ya queda con CI en GitHub |
-| U2 | Dominio y pipeline del agente (Linux) | 1.3 a 1.8 | Pista A, sin Windows |
-| U3 | Servidor: datos, auth, PKI, NATS, enrolamiento, ingest, incidentes, API | 1.9 a 1.20 | Pista B |
-| U4 | Sensores Windows | 1.21 a 1.28 | Pista D, necesita puertos de 1.6 |
-| U5 | Agente instalable, canal y servicio | 1.29 a 1.33 | Une pistas A, B y D |
-| U6 | Deploy, docs, laboratorio | 1.34 a 1.36 | Pista F |
-| U7 | Web mínima | 1.37 a 1.40 | Pista E |
-| U8 | Respuesta en el agente | 2.1 a 2.9 | WFP, kill, comandos, break-glass, kill switch |
-| U9 | Aprobación humana | 2.10 a 2.17 | Servidor, push, mobile, web E2 |
-| U10 | Reporte, feed, cierre | 2.18 a 2.24 | Plantilla, narrativa, feed, lab E2 |
+| U1 | Repo listo, CI seguro y contratos | 1.1a, 1.1b, 1.2 | Base de todo. 1.1b (CI de seguridad) se mergea antes que cualquier otro slice |
+| U2 | Dominio, guardrails y pipeline del agente (Linux) | 1.3 a 1.8b (incluye 1.4b, 1.4c, 1.5b, 1.8b) | Pista A, sin Windows. `policyguard` es módulo propio |
+| U3 | Servidor: datos, secretos, auditoría, auth, PKI, NATS, enrolamiento, ingest, incidentes, API, cuatro ojos | 1.9 a 1.20d (incluye 1.9b, 1.11b, 1.12b, 1.13b, 1.18b, 1.20b a 1.20d) | Pista B |
+| U4 | Sensores Windows | 1.21 a 1.28 (incluye 1.23b) | Pista D, necesita puertos de 1.6 |
+| U5 | Agente instalable, canal, servicio y release | 1.29 a 1.33b | Une pistas A, B y D |
+| U6 | Deploy, docs, laboratorio y respuesta a compromiso | 1.34 a 1.36b (incluye 1.34b, 1.35b, 1.35c, 1.36b) | Pista F |
+| U7 | Web mínima con aprobación de cambios | 1.37 a 1.40 (incluye 1.39b) | Pista E |
+| U8 | Respuesta en el agente y auditoría | 2.1 a 2.9 (incluye 2.5b, 2.6b, 2.6c) | WFP, kill, comandos, C1, break-glass, kill switch, copia externa de auditoría (C5) |
+| U9 | Aprobación humana y aviso fuera de banda | 2.10 a 2.17b (incluye 2.13b, 2.13c, 2.17b) | Servidor, push, mobile, SMTP, C3 |
+| U10 | Reporte, feed, cierre | 2.18 a 2.24 | Plantilla, narrativa, feed, lab E2, calibración de límites |
 
 ### Grupos paralelizables (sin dependencia entre sí, una vez cumplidas las deps)
 
 | Grupo | Slices | Condición |
 |-------|--------|-----------|
-| G1 | 1.2 y 1.3 | tras 1.1 |
-| G2 | pista A (1.4 a 1.8) y pista B (1.9 a 1.13) | tras 1.1; B no toca el agente |
-| G3 | 1.21 a 1.28 (sensores) entre sí, y 1.34 (deploy) | sensores tras 1.6; deploy tras 1.9 y 1.15 |
-| G4 | web 1.37 con servidor 1.16 a 1.20 | 1.37 solo necesita 1.2 y 1.12 |
-| G5 | 2.1 a 2.4 (agente) con 2.6, 2.10 (servidor) | tras 1.31 y 1.18 respectivamente |
-| G6 | 2.14 (mobile) con 2.18 (reporte) y 2.20 (feed servidor) | tras sus deps |
+| G1 | 1.2, 1.3 y 1.4b | tras 1.1b (1.4c tras 1.4b) |
+| G2 | pista A (1.4, 1.4c, 1.5, 1.5b, 1.6 a 1.8b) y pista B (1.9 a 1.13b) | tras 1.1b; B no toca el agente |
+| G3 | 1.21 a 1.28 y 1.23b (sensores) entre sí, y 1.34 (deploy) | sensores tras 1.6; 1.23b tras 1.23; deploy tras 1.9b y 1.15 |
+| G4 | web 1.37 con servidor 1.16 a 1.20d | 1.37 solo necesita 1.2 y 1.12b |
+| G5 | 1.9b y 1.11b (secretos y auditoría) con la pista A de `policyguard` (1.4b, 1.4c) | independientes hasta 1.12b y 1.20b |
+| G6 | 2.1 a 2.4 (agente) con 2.6, 2.6b y 2.10 (servidor) | tras 1.31 y 1.18 respectivamente |
+| G7 | 2.14 (mobile) con 2.13b (SMTP), 2.18 (reporte) y 2.20 (feed servidor) | tras sus deps |
 
-Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./internal/app/...` (unit, cualquier SO); `cd agent && go test ./...` (Windows); `cd agent && go test -tags=integration ./internal/adapters/windows/...` (Windows, admin); `cd server && go test ./...`; `cd server && go test -tags=integration ./...` (Docker); `pnpm --filter web test`; `pnpm --filter mobile test`; `golangci-lint run ./...`; `pnpm -r lint`; `pnpm -r typecheck`.
+Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./internal/app/...` (unit, cualquier SO); `cd agent && go test ./...` (Windows); `cd agent && go test -tags=integration ./internal/adapters/windows/...` (Windows, admin); `cd contracts/policyguard && go test ./...` (y `-fuzz=FuzzValidate -fuzztime=30s`); `cd server && go test ./...`; `cd server && go test -tags=integration ./...` (Docker); `pnpm --filter web test`; `pnpm --filter mobile test`; `golangci-lint run ./...`; `pnpm -r lint`; `pnpm -r typecheck`. Seguridad (design §18.7), en cada módulo Go: `govulncheck ./...` y `gosec ./...`; `gitleaks detect`; `pnpm audit --audit-level high`; `scripts/check-pinned-actions.sh`.
 
 ---
 
 # PARTE 1: ENTREGA 1 (modo sombra, se pilotea sola)
 
-Criterio de cierre E1 (proposal): Critical en sombra <= 2 s p95, <= 1 Critical falso por 100 hosts/semana, CPU < 2 % y RAM < 150 MB, evento en web <= 10 s, servidor en < 30 min. Nada de E1 ejecuta acciones de respuesta.
+Criterio de cierre E1 (proposal): Critical en sombra <= 2 s p95, <= 1 Critical falso por 100 hosts/semana, CPU < 2 % y RAM < 150 MB, evento en web <= 10 s, servidor en < 30 min, el agente rechaza el 100 % de los sobres bien firmados que violan los guardrails, ninguna política que reduce protección se firma sin segundo aprobador y el CI de seguridad corre desde el primer PR. Nada de E1 ejecuta acciones de respuesta.
 
 ## 1. Bootstrap y contratos
 
-### PR 1.1 Bootstrap del monorepo y CI (~320 líneas, depende de: nada)
-Meta: repo listo en GitHub: módulos, workspaces, lint, tests y CI verde con un test humo por módulo.
-Specs: habilita todas; `control-plane-deployment` "Secretos fuera del repositorio".
-- [ ] 1.1.1 Crear `go.work`, `agent/go.mod`, `server/go.mod`, `contracts/gen/go/go.mod` con un `doc.go` y un test humo en cada uno
-- [ ] 1.1.2 Crear `pnpm-workspace.yaml`, `package.json` raíz con scripts `lint` y `typecheck`, `web/` y `mobile/` vacíos con `package.json` mínimo
-- [ ] 1.1.3 Crear `.golangci.yml` y `tools/` con `go.mod` para `ransim` (solo `main.go` vacío)
-- [ ] 1.1.4 Crear `.github/workflows/ci.yml`: job ubuntu (golangci-lint, `go test` de server y dominio del agente, `pnpm -r lint` y `typecheck`) y job windows (solo `go build` y `go test ./...` del agente con `GOOS=windows`)
-- [ ] 1.1.5 Modificar `.gitignore`: agregar `*.nk`, `*.creds`, `*.p8`, `*service-account*.json`
-- [ ] 1.1.6 Marcar `contracts/gen/**` como `linguist-generated` en `.gitattributes`
-- [ ] 1.1.7 Modificar `README.md` con la estructura del monorepo y los comandos de test del design §14
+### PR 1.1a Bootstrap del monorepo y CI base (~330 líneas, depende de: nada)
+Meta: repo listo en GitHub: módulos, workspaces, lint, tests y CI verde con un test humo por módulo, con permisos mínimos y acciones fijadas por SHA desde el primer commit.
+Specs: habilita todas; `control-plane-deployment` "Secretos fuera del repositorio"; `product-security` "Desarrollo seguro en CI" (permisos y fijación por SHA).
+- [ ] 1.1a.1 Crear `go.work`, `agent/go.mod`, `server/go.mod`, `contracts/gen/go/go.mod` con un `doc.go` y un test humo en cada uno
+- [ ] 1.1a.2 Crear `pnpm-workspace.yaml`, `package.json` raíz con scripts `lint` y `typecheck`, `web/` y `mobile/` vacíos con `package.json` mínimo
+- [ ] 1.1a.3 Crear `.golangci.yml` y `tools/` con `go.mod` para `ransim` (solo `main.go` vacío bajo `//go:build ransimlab`)
+- [ ] 1.1a.4 Crear `.github/workflows/ci.yml` con `permissions: contents: read` a nivel workflow: job ubuntu (golangci-lint, `go test` de server y dominio del agente, `pnpm -r lint` y `typecheck`) y job windows (solo `go build` y `go test ./...` del agente con `GOOS=windows`). Todo `uses:` apunta a un SHA completo con el tag en comentario
+- [ ] 1.1a.5 Modificar `.gitignore`: agregar `*.nk`, `*.creds`, `*.p8`, `*service-account*.json` y `deploy/secrets/*` (salvo su README)
+- [ ] 1.1a.6 Marcar `contracts/gen/**` como `linguist-generated` en `.gitattributes`
+- [ ] 1.1a.7 Modificar `README.md` con la estructura del monorepo y los comandos de test del design §14
 Tests: los tests humo corren verdes en CI en ubuntu y windows. Un PR de prueba con un error de lint hace fallar el job.
+
+### PR 1.1b CI de seguridad y desarrollo seguro (~270 líneas, depende de: 1.1a)
+Meta: desde el primer PR de código, el CI falla ante vulnerabilidades alcanzables, hallazgos altos, secretos, dependencias npm altas, acciones sin fijar. Se mergea antes que cualquier otro slice.
+Specs: `product-security` "Desarrollo seguro en CI" ("Secreto en un PR", "Vulnerabilidad alcanzable", "Acción sin fijar"); design §18.7; threat-model SC-1 a SC-4.
+- [ ] 1.1b.1 Test primero: `scripts/check-pinned-actions.sh` falla con `scripts/testdata/workflows/unpinned.yml` (acción por tag) y pasa con `pinned.yml` (SHA de 40 hex)
+- [ ] 1.1b.2 Crear `scripts/check-pinned-actions.sh` y el job `pin-check` en `ci.yml`
+- [ ] 1.1b.3 Job `security-go` en matriz por módulo (`agent` con `GOOS=windows`, `server`, `contracts/gen/go`, `tools/ransim` con `-tags ransimlab`): `govulncheck ./...` (falla si hay vulnerabilidad alcanzable) y `gosec ./...` (falla si hay hallazgo alto sin `#nosec Gxxx -- motivo`)
+- [ ] 1.1b.4 Job `secrets-scan`: `gitleaks` CLI (binario con checksum verificado) sobre el diff del PR, con `.gitleaks.toml`; workflow `security-weekly.yml` (cron) con historial completo y `pnpm audit`
+- [ ] 1.1b.5 Job `security-js`: `pnpm audit --audit-level high`
+- [ ] 1.1b.6 Crear `.github/dependabot.yml` (`gomod` por módulo, `npm`, `github-actions`, `docker`; semanal)
+- [ ] 1.1b.7 Documentar en `README.md` las convenciones: `#nosec` justificado, cómo actualizar un SHA de acción, mergear solo con CI verde y revisión humana (sin branch protection en el plan gratuito, SC-7)
+- [ ] 1.1b.8 Autotest de CI (`workflow_dispatch`): `scripts/testdata/vulnmod/` (módulo fuera de `go.work`, con una dependencia de CVE conocido que el código llama [NV elegir módulo]) hace fallar `govulncheck`; un archivo temporal con una clave privada falsa generada en el momento hace fallar `gitleaks detect --no-git` (nunca se commitea)
+Tests: `pin-check` rojo y verde con fixtures; el autotest confirma que los escaneos detectan lo esperado.
 
 ### PR 1.2 Contratos OpenAPI y generación (~380 líneas escritas + generado, depende de: 1.1)
 Meta: fuente única de tipos de REST y de eventos NATS, con chequeo de drift en CI.
 Specs: `endpoint-detection` (forma de Signal), `agent-enrollment` (heartbeat, política), `tenant-management` "Atribución por credencial".
-- [ ] 1.2.1 Escribir `contracts/openapi/shield.v1.yaml` (OpenAPI 3.0.3) con schemas `Signal`, `Decision`, `Heartbeat`, `SignedEnvelope`, `Policy`, `AgentEvent`
+- [ ] 1.2.1 Escribir `contracts/openapi/shield.v1.yaml` (OpenAPI 3.0.3) con schemas `Signal`, `Decision`, `Heartbeat`, `SignedEnvelope` (`payload` + `sigs[]` con `kid` y `sig`, forward compatible con C2), `Policy`, `AgentEvent`
 - [ ] 1.2.2 Agregar rutas E1: enroll, login, hosts, incidents, allowlist, protected, policies, enrollment-tokens (solo firma y errores)
 - [ ] 1.2.3 Configurar `oapi-codegen` a `contracts/gen/go` y `openapi-typescript` a `contracts/gen/ts`, con script `scripts/gen.sh` (o `pnpm gen`)
 - [ ] 1.2.4 Agregar job de CI que regenera y falla si hay diff
@@ -99,16 +115,48 @@ Specs: `risk-scoring` Allowlist, Modo sombra por defecto ("Backup legítimo", "C
 - [ ] 1.4.4 Defaults: `mode=shadow`, `auto_enabled=false`
 Tests: ningún camino en sombra devuelve acciones ejecutables; protegido nunca devuelve `isolate_full` automático.
 
-### PR 1.5 Política firmada y anti-replay (~330 líneas, depende de: 1.3)
-Meta: sobre `{kid,payload,sig}` Ed25519, verificación y política v1 con defaults embebidos.
-Specs: `risk-scoring` Política versionada ("Servidor inalcanzable", "Política vieja", "Política corrupta"); `host-isolation` órdenes inválidas.
-- [ ] 1.5.1 Test primero: firma inválida, `seq` menor o igual, vencido, otro tenant, tolerancia de reloj ±5 min
-- [ ] 1.5.2 Crear `agent/internal/domain/envelope.go` (verificación sobre bytes exactos) y `policy.go` (campos de design §4.6)
+### PR 1.4b `contracts/policyguard`: límites y `Validate` (~340 líneas, depende de: 1.1b)
+Meta: paquete compartido de solo stdlib con los límites embebidos y la validación pura de una política.
+Specs: `product-security` "Guardrails del agente" (escenarios de rechazo: `%TEMP%`, canarios apagados, umbral para aislar todo, una sola señal alcanza Critical, hueco en el aislamiento); design §18.2, ADR 15.
+- [ ] 1.4b.1 Test primero (table-driven, una fila por regla de §18.2): canarios apagados o sin ubicaciones; allowlist con ruta en `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `Downloads` o perfil, ítem sin SHA-256 ni firmante, firmante o hash comodín o vacío; High fuera de 60 a 85; Critical fuera de 85 a 98 (Critical 40 rechaza); Critical menos High < 10; tope por tipo x 100 >= Critical (0.95 con Critical 90 rechaza, el canario queda exento); `H` fuera de 15 a 300 s; `W` fuera de 60 a 900 s; `mgmt_ips` o `server_ips` en `0.0.0.0/0`, más amplias que /24 (IPv4) o /64 (IPv6), o más de 16 entradas
+- [ ] 1.4b.2 Crear `contracts/policyguard/go.mod` (módulo propio, solo stdlib) y `limits.go` con los límites como constantes (comentario: valores INICIALES, se calibran en sombra)
+- [ ] 1.4b.3 Crear `policy.go` (tipos mínimos con los campos que mira el guard) y `validate.go`: `Validate(Policy) []Violation` pura, sin I/O, con `Violation{Rule, Detail}`
+- [ ] 1.4b.4 `FuzzValidate`: nunca entra en pánico y toda política que pasa cumple los invariantes
+- [ ] 1.4b.5 Test de arquitectura: el módulo solo importa stdlib
+- [ ] 1.4b.6 Agregar el módulo a `go.work` y a la matriz `security-go` de 1.1b
+Tests: `cd contracts/policyguard && go test ./...`; corre en ubuntu.
+
+### PR 1.4c `policyguard.Classify` y `DiffHash` (~320 líneas, depende de: 1.4b)
+Meta: función pura que dice qué cambios reducen protección. La misma en servidor y agente.
+Specs: `product-security` "Cuatro ojos" (qué reduce protección); "Guardrails del agente" ("Reducción aceptada"); design §18.1.
+- [ ] 1.4c.1 Test primero: tabla de §18.1. Reducen: alta o ampliación de allowlist; subir High o Critical; bajar severidad, confianza o tope; acortar `H` o `W`; quitar ubicaciones de canarios; `mode` de enforce a shadow; `auto_enabled` a false; marcar un host `protegido`; agregar `mgmt_ips`. Lo contrario no reduce. Un cambio mixto lista solo las reducciones
+- [ ] 1.4c.2 Crear `classify.go`: `Classify(old, new Policy) []Reduction` con `Reduction{Kind, Detail}`
+- [ ] 1.4c.3 Crear `diff.go`: `Diff(old, new)` legible (para web y auditoría) y `DiffHash(old, new)` determinístico (ata la aprobación de 1.20c)
+- [ ] 1.4c.4 `FuzzClassify`: sin pánico, `Classify(p, p)` vacío, `DiffHash` estable
+Tests: `cd contracts/policyguard && go test ./...`.
+
+### PR 1.5 Sobre firmado con lista de firmas, anti-replay y política v1 (~350 líneas, depende de: 1.3)
+Meta: sobre `{payload, sigs[]}` Ed25519, verificación y política v1 con defaults embebidos. Los guardrails entran en 1.5b.
+Specs: `risk-scoring` Política versionada ("Servidor inalcanzable", "Política vieja", "Política corrupta"); `host-isolation` órdenes inválidas; `product-security` "Sobre firmado con lista de firmas" (decisión C2).
+- [ ] 1.5.1 Test primero: firma inválida, `seq` menor o igual, vencido, otro tenant, tolerancia de reloj ±5 min; sobre con firma del tenant más otra de `kid` desconocido se acepta; `sigs` vacío y todas inválidas se rechazan
+- [ ] 1.5.2 Crear `agent/internal/domain/envelope.go` (verificación sobre bytes exactos; acepta con al menos una firma válida de la clave del tenant fijada, ignora `kid` desconocido) y `policy.go` (campos de design §4.6)
 - [ ] 1.5.3 Embeber defaults en `agent/internal/domain/policy_default.go`
 - [ ] 1.5.4 Test de re-verificación de política cacheada que no valida: arranca en sombra con defaults
+- [ ] 1.5.5 Rechazar `kind` de sobre desconocido (design §4.6)
 Tests: tabla de sobres inválidos, ninguno se aplica.
 
-### PR 1.6 Pipeline, puertos y dobles (~380 líneas, depende de: 1.4, 1.5)
+### PR 1.5b Guardrails al recibir y cargar una política (~350 líneas, depende de: 1.5, 1.4b, 1.4c)
+Meta: `ApplyPolicy` pura = firma + `Validate` + `Classify`. Rechazo completo o aceptación con reducciones. Una firma válida NO alcanza.
+Specs: `product-security` "Guardrails del agente" (todos los escenarios, incluido "Replay de una política vieja"); criterio de éxito "el agente rechaza el 100 % de los sobres bien firmados que violan los guardrails".
+- [ ] 1.5b.1 Test primero: corpus de >= 12 sobres con FIRMA VÁLIDA (clave efímera generada en el test) que violan cada regla de `Validate`; el agente rechaza el 100 % y no aplica ninguno
+- [ ] 1.5b.2 Crear `agent/internal/domain/applypolicy.go`: `ApplyPolicy(envelope, current, lastSeq) Result` (aceptada con `Reductions`, o rechazada con `Violations`)
+- [ ] 1.5b.3 Test: v10 (más permisiva) tras v12 se rechaza por `seq`; política cacheada que no pasa guardrails al cargar arranca con defaults en sombra (mismo camino que firma inválida)
+- [ ] 1.5b.4 Test: política con una entrada de allowlist por SHA-256 aprobada por cuatro ojos se acepta y devuelve la reducción con `requested_by` y `approved_by` del `change`
+- [ ] 1.5b.5 Actualizar `arch_test.go` de 1.3: el dominio importa solo stdlib y `contracts/policyguard`
+- [ ] 1.5b.6 Test: ningún campo de política puede cambiar los límites (viven en el binario)
+Tests: `go test ./internal/domain/...` en ubuntu.
+
+### PR 1.6 Pipeline, puertos y dobles (~390 líneas, depende de: 1.4, 1.5b)
 Meta: sensores a enriquecedor a score a decisor a outbox, 100 % con fakes.
 Specs: `endpoint-detection` "Detección sin nube ni LLM" ("Sin red"); `risk-scoring` "Critical en sombra".
 - [ ] 1.6.1 Crear `agent/internal/ports/ports.go` con `SignalSource`, `Isolator`, `ProcessKiller`, `PolicyStore`, `EventSink`, `Clock` (design §12)
@@ -116,6 +164,7 @@ Specs: `endpoint-detection` "Detección sin nube ni LLM" ("Sin red"); `risk-scor
 - [ ] 1.6.3 Crear `agent/internal/app/pipeline.go` (1 goroutine de score, enricher con timeout de 300 ms como puerto)
 - [ ] 1.6.4 Test: señal de canario en fake produce `Decision` Critical "habría aislado" y 0 llamadas al Isolator
 - [ ] 1.6.5 Test: sin sink disponible, los eventos quedan en el outbox fake
+- [ ] 1.6.6 `PolicyStore.Apply` del fake delega en `domain.ApplyPolicy` (1.5b)
 Tests: `go test ./internal/app/...`.
 
 ### PR 1.7 Replay de trazas y gate de FP (~320 líneas, depende de: 1.6)
@@ -133,8 +182,18 @@ Specs: `agent-enrollment` "Persistencia ante reinicio", "Entrega de eventos tras
 - [ ] 1.8.1 Test primero: reabrir el archivo conserva identidad, política y cola; 50 eventos salen en orden con UUID estable
 - [ ] 1.8.2 Crear `agent/internal/adapters/store/` (bbolt: buckets outbox, policy, state, identity)
 - [ ] 1.8.3 Implementar `EventSink` respaldado por outbox con reintento y marca de enviado
-- [ ] 1.8.4 `PolicyStore` que re-verifica la política al cargar (usa 1.5)
+- [ ] 1.8.4 `PolicyStore` que re-verifica la política al cargar (usa `ApplyPolicy` de 1.5b: firma y guardrails)
 Tests: `go test ./internal/adapters/store/...` (puro Go, corre en ubuntu).
+
+### PR 1.8b Auditoría local del agente (~300 líneas, depende de: 1.8, 1.5b)
+Meta: registro local append-only y encadenado que sobrevive al servidor, y reporte al servidor por el outbox.
+Specs: `product-security` "Guardrails del agente" (rechazo auditado y reportado, "Reducción aceptada", "Replay"); `agent-enrollment` "Persistencia ante reinicio".
+- [ ] 1.8b.1 Test primero: `policy_rejected_guardrail`, `policy_reduction_applied` y `command_rejected` quedan en bbolt con hash encadenado; no existe API de borrado; reabrir conserva; una cadena alterada se detecta
+- [ ] 1.8b.2 Crear `agent/internal/adapters/store/audit.go` (bucket `audit`, append-only, `prev_hash`, tamaño acotado con rotación que conserva la cabecera de la cadena)
+- [ ] 1.8b.3 Puerto `AuditLog` en `ports` y fake; `ApplyPolicy` y el pipeline lo usan
+- [ ] 1.8b.4 Publicar cada entrada como `evt.<agent>.audit` por el outbox (encolado sin red, orden y dedupe de 1.8)
+- [ ] 1.8b.5 Agregar al OpenAPI el tipo `AuditEvent` (kinds: `policy_rejected_guardrail`, `policy_reduction_applied`, `command_rejected`, `isolate_without_local_evidence`, `breakglass_used`) y regenerar
+Tests: `go test ./internal/adapters/store/...` (puro Go, ubuntu).
 
 ## 3. Pista B: servidor
 
@@ -146,8 +205,18 @@ Specs: `control-plane-deployment` "Variable obligatoria faltante", "Salud y guí
 - [ ] 1.9.3 Crear endpoint `/healthz` y `/readyz` (chequea Postgres)
 - [ ] 1.9.4 Crear `server/migrations/0001_base.sql` (goose): roles `shield_owner` y `shield_app`, tablas `tenants`, `users`, `hosts`
 - [ ] 1.9.5 Crear arnés `server/internal/testutil/pg.go` con testcontainers-go (tag `integration`)
-- [ ] 1.9.6 Test: config sin `POSTGRES_PASSWORD` falla con el nombre de la variable; migrate aplica sobre Postgres real
+- [ ] 1.9.6 Test: config sin `POSTGRES_PASSWORD` ni `POSTGRES_PASSWORD_FILE` falla con el nombre de la variable (la resolución de secretos está en 1.9b); migrate aplica sobre Postgres real
 Tests: unit de config en CI; integración con Docker en CI ubuntu.
+
+### PR 1.9b Secretos por archivo `*_FILE` y arranque seguro (~300 líneas, depende de: 1.9)
+Meta: en producción ningún secreto viaja por variable de entorno.
+Specs: `product-security` "Secretos del plano de control" ("Master key en variable de entorno", "Archivo secreto con permisos amplios"); design §18.5, ADR 17.
+- [ ] 1.9b.1 Test primero: con `SHIELD_ENV=production`, `SHIELD_MASTER_KEY` en el entorno no arranca y el mensaje dice usar `SHIELD_MASTER_KEY_FILE`; un archivo legible por otros no arranca y nombra el archivo; con `*_FILE` válido arranca; en `dev` se permite el entorno con advertencia
+- [ ] 1.9b.2 Crear `server/internal/app/secrets.go`: resuelve `X_FILE` para `SHIELD_MASTER_KEY`, `POSTGRES_PASSWORD`, `SMTP_PASSWORD`, `ABUSECH_AUTH_KEY`, `ANTHROPIC_API_KEY`, `PUSH_*` y `AUDIT_S3_*`; recorta el salto de línea final; nunca loguea valores
+- [ ] 1.9b.3 Chequeo de permisos del archivo (`0400` o `0600`, dueño del proceso) y del directorio de secretos
+- [ ] 1.9b.4 Actualizar `config.go`: errores que nombran la variable o el archivo
+- [ ] 1.9b.5 Test: `/readyz` y los logs no exponen valores de secretos
+Tests: unit con `t.TempDir()` y `os.Chmod` (chequeo de permisos con `//go:build !windows`).
 
 ### PR 1.10 Migraciones E1 restantes y RLS forzada (~330 líneas SQL, depende de: 1.9)
 Meta: todo el esquema E1 con RLS forzada.
@@ -167,25 +236,56 @@ Specs: `tenant-management` "Acceso cruzado por ID", "Consulta sin contexto de te
 - [ ] 1.11.4 Test: pedir por ID un incidente de otro tenant da "no encontrado"
 Tests: `cd server && go test -tags=integration ./...`; gate de CI.
 
-### PR 1.12 Tenants, usuarios, roles y sesiones (~390 líneas, depende de: 1.11)
+### PR 1.11b Auditoría inmutable base (~330 líneas, depende de: 1.11)
+Meta: `audit_log` append-only con cadena de hash disponible desde E1, para cuatro ojos, bloqueos y publicación de políticas.
+Specs: `incident-management` "Auditoría inmutable" ("Intento de borrar auditoría"); `product-security` "Cuatro ojos" (auditar solicitante y aprobador); `tenant-management` "Autenticación de usuarios" (bloqueo auditado).
+- [ ] 1.11b.1 Test primero (integración): UPDATE o DELETE sobre `audit_log` falla para `shield_app` y el intento queda registrado; la cadena `prev_hash` verifica; alterar una fila rompe la verificación; el test RLS de 1.11 sigue verde
+- [ ] 1.11b.2 Migración `*_audit_log.sql`: `audit_log` (`tenant_id` nulo para eventos de plataforma, `seq` por tenant, `actor_id`, `second_actor_id`, `action`, `target`, `source_ip`, `payload`, `prev_hash`, `hash`) con RLS; los eventos de plataforma solo los lee `platform_admin`
+- [ ] 1.11b.3 `REVOKE UPDATE, DELETE` y trigger que rechaza ambos
+- [ ] 1.11b.4 Crear `server/internal/adapters/postgres/audit.go`: `Append` dentro de la transacción de la acción (serializa por tenant con advisory lock) y `VerifyChain`
+- [ ] 1.11b.5 Registrar el intento rechazado (`audit_tamper_attempt`) en una transacción aparte
+Tests: `cd server && go test -tags=integration ./...`.
+
+### PR 1.12 Tenants, usuarios, roles y sesiones (~390 líneas, depende de: 1.11, 1.9b)
 Meta: login con argon2id + TOTP, roles y sesiones revocables.
 Specs: `tenant-management` "Tenants, usuarios y roles" (alta, acción sin permiso), "Autenticación de usuarios" (usuario desactivado).
 - [ ] 1.12.1 Test primero: rol `viewer` recibe 403 al marcar `protegido`; usuario desactivado es rechazado en la siguiente solicitud
 - [ ] 1.12.2 Crear `server/internal/domain/authz.go` (roles `owner|approver|analyst|viewer`, `platform_admin`)
-- [ ] 1.12.3 Crear `server/internal/adapters/postgres/users.go` y `sessions` (argon2id, `totp_secret_enc` con `SHIELD_MASTER_KEY`)
+- [ ] 1.12.3 Crear `server/internal/adapters/postgres/users.go` y `sessions` (argon2id, `totp_secret_enc` con la master key leída por `*_FILE`, 1.9b)
 - [ ] 1.12.4 Crear `server/internal/app/auth.go` y handlers `POST /api/v1/auth/login`, `/logout`, alta de usuario; `shieldd tenant create` para `platform_admin`
 - [ ] 1.12.5 Middleware: cookie `__Host-`, CSRF en mutaciones, expiración y revocación
 Tests: unit de authz y de middleware; integración de login contra Postgres.
 
-### PR 1.13 PKI y firmas por tenant (~380 líneas, depende de: 1.9)
+### PR 1.12b TOTP para todos los roles, bloqueo y re-autenticación (~370 líneas, depende de: 1.12, 1.11b)
+Meta: nadie entra sin TOTP, la fuerza bruta no sirve ni como DoS, y existe un step-up de TOTP para las acciones sensibles.
+Specs: `tenant-management` "Autenticación de usuarios" ("Primer login sin TOTP", "Fuerza bruta sobre una cuenta", "Muchas cuentas desde una IP"); `product-security` "Cuatro ojos" (re-autenticación TOTP); design §18.4; threat-model CP-1, CP-7.
+- [ ] 1.12b.1 Test primero: primer login de CUALQUIER rol (incluido `platform_admin`, sin atajo) obliga a enrolar TOTP antes de ver datos; 5 fallos seguidos de contraseña o TOTP bloquean 15 min y se audita; otro owner desbloquea antes; 10 intentos por minuto desde una IP responden "demasiados intentos" sin evaluar credenciales
+- [ ] 1.12b.2 Crear `server/internal/app/lockout.go`: contadores por cuenta (Postgres) y por IP (ventana en memoria), con reloj inyectado
+- [ ] 1.12b.3 Handlers: enrolar TOTP, `POST /users/{id}/unlock` (owner) y reset de TOTP por otro owner, auditados con 1.11b
+- [ ] 1.12b.4 Primitiva `RequireRecentTOTP(ctx, user)` (step-up, código de un solo uso por acción) para cuatro ojos, kill switch y liberación
+- [ ] 1.12b.5 Emitir el evento de dominio `owner_changed` (alta, baja, email anterior y nuevo) para el aviso de E2 (2.13c)
+- [ ] 1.12b.6 `shieldd user reset-totp` para `platform_admin` (owner único sin TOTP, con verificación de identidad fuera de banda) y `docs/runbooks/totp-reset.md`
+Tests: unit con reloj inyectado; integración Postgres.
+
+### PR 1.13 PKI y firmas por tenant (~380 líneas, depende de: 1.9, 1.9b)
 Meta: CA, certs de agente, claves Ed25519 de tenant cifradas en reposo.
 Specs: `agent-enrollment` "Canal mTLS saliente" (certificado revocado); soporte para firmas de `risk-scoring`.
 - [ ] 1.13.1 Test primero: emisión y verificación de cert de 30 días con SAN `urn:shield:tenant:<t>:agent:<a>`; revocado se rechaza (certs de test generados con `crypto/x509`)
-- [ ] 1.13.2 Crear `server/internal/adapters/pki/` (CA raíz, CA emisora, cifrado con `SHIELD_MASTER_KEY`)
+- [ ] 1.13.2 Crear `server/internal/adapters/pki/` (CA raíz, CA emisora, cifrado con la master key de 1.9b)
 - [ ] 1.13.3 Crear `shieldd pki init` y `pki init --dev`; guardar en `SHIELD_SECRETS_DIR`
-- [ ] 1.13.4 Crear `server/internal/adapters/pki/signing.go`: Ed25519 por tenant, `kid`, sobre firmado compatible con 1.5
+- [ ] 1.13.4 Crear `server/internal/adapters/pki/signing.go`: Ed25519 por tenant, `kid`, sobre `{payload, sigs[]}` compatible con 1.5 (una firma en el MVP)
 - [ ] 1.13.5 Test de compatibilidad: sobre firmado por el servidor verifica con `agent/internal/domain` (vía `contracts` o vector fijo en `testdata`)
 Tests: unit; vector de prueba compartido sin que agent y server se importen.
+
+### PR 1.13b Rotación de la master key y CA raíz fuera de línea (~350 líneas, depende de: 1.13, 1.12)
+Meta: `shieldd secrets rotate-master`, raíz exportada fuera del servidor y runbook de secretos.
+Specs: `product-security` "Secretos del plano de control" ("Rotación de la master key"); design §18.5; threat-model CP-6.
+- [ ] 1.13b.1 Test primero: cada valor cifrado guarda la versión de la clave; tras rotar, todo queda re-cifrado con la nueva, la vieja ya no descifra y los agentes siguen conectando (certificados y firmas intactos)
+- [ ] 1.13b.2 Formato de valor cifrado versionado (`v<N>:...`) en TOTP de usuarios, claves de tenant y CA emisora, con migración de datos
+- [ ] 1.13b.3 `shieldd secrets rotate-master` (transaccional y reanudable)
+- [ ] 1.13b.4 `shieldd pki init` exporta la CA raíz a un medio externo y la borra del servidor; `/readyz` y `shieldd doctor` advierten si la encuentran en `deploy/secrets/`
+- [ ] 1.13b.5 Crear `docs/runbooks/secrets.md` (rotación de master key, contraseña de base, claves de API y SMTP; backup cifrado con `age` con la clave privada fuera del servidor)
+Tests: integración Postgres; unit del formato versionado.
 
 ### PR 1.14 NATS: cuentas por tenant y emisor de JWT (~380 líneas, depende de: 1.13)
 Meta: modo operador, cuenta por tenant y JWT de usuario con permisos por subject.
@@ -236,24 +336,65 @@ Specs: `incident-management` "Ciclo de vida" (apertura, señal adicional, incide
 - [ ] 1.18.5 Falso positivo devuelve sugerencia de allowlist
 Tests: unit de la máquina de estados; integración del flujo decision a incidente.
 
-### PR 1.19 API de hosts, incidentes, protegido y allowlist (~370 líneas, depende de: 1.18)
-Meta: REST de lectura y gestión con permisos.
-Specs: `incident-management` "Etiqueta protegido" ("Marcar activo"); `web-console` "Gestión de protegido" (rol sin permiso); `tenant-management` "Acción sin permiso".
-- [ ] 1.19.1 Test primero: `owner` marca `protegido`, `viewer` recibe 403 y no cambia nada
-- [ ] 1.19.2 Handlers `GET /hosts`, `GET /hosts/{id}`, `PUT /hosts/{id}/protected`
+### PR 1.18b Ingesta de auditoría del agente y alerta de guardrail (~300 líneas, depende de: 1.16, 1.11b, 1.8b)
+Meta: el servidor registra lo que el agente rechaza o acepta, y alerta si un sobre firmado viola los guardrails.
+Specs: `product-security` "Guardrails del agente" (rechazo reportado, reducción reportada); design §18.1 (alerta de prioridad alta, posible compromiso o bug).
+- [ ] 1.18b.1 Test primero: `policy_rejected_guardrail` crea una alerta de prioridad alta del tenant; `policy_reduction_applied` queda con versión y actores; el mismo `Nats-Msg-Id` no duplica
+- [ ] 1.18b.2 Migración `*_agent_audit.sql`: `agent_audit_events` y `platform_alerts` con RLS
+- [ ] 1.18b.3 En el ingest, enrutar `evt.<agent>.audit` a esas tablas y asentar `agent_policy_rejected` en `audit_log` (1.11b)
+- [ ] 1.18b.4 `GET /alerts` y marcar leída
+Tests: integración con NATS y Postgres.
+
+### PR 1.19 API de lectura de hosts e incidentes (~270 líneas, depende de: 1.18)
+Meta: REST de lectura con permisos. Marcar `protegido` y la allowlist son cambios que reducen protección y pasan por cuatro ojos (1.20d).
+Specs: `incident-management` "Ciclo de vida" (consulta); `tenant-management` "Acción sin permiso".
+- [ ] 1.19.1 Test primero: `viewer` lee hosts e incidentes de su tenant y no los de otro; usuario sin sesión recibe 401
+- [ ] 1.19.2 Handlers `GET /hosts` y `GET /hosts/{id}` (incluye etiqueta `protegido` vigente y pendiente)
 - [ ] 1.19.3 Handlers `GET /incidents`, `GET /incidents/{id}` con señales, score y acción "habría"
-- [ ] 1.19.4 CRUD de `allowlist_entries` (sha256 o firmante, razón, vencimiento)
-- [ ] 1.19.5 Rechazar activar `auto_response_enabled` en E1
+- [ ] 1.19.4 `GET /allowlist` (lectura)
 Tests: integración con RLS y roles.
 
-### PR 1.20 Publicar política firmada (~340 líneas, depende de: 1.17, 1.19)
-Meta: versión N+1 firmada, `ctl.broadcast`, avance visible.
-Specs: `agent-enrollment` "Nueva versión"; `incident-management` "la etiqueta viaja por política".
-- [ ] 1.20.1 Test primero: publicar crea versión N+1 firmada y emite `ctl.broadcast` con `policy_version`
-- [ ] 1.20.2 Handler `POST /policies` (valida, firma con Ed25519 del tenant, guarda) y `GET /policies`
+### PR 1.20 Publicar política firmada: servicio (~340 líneas, depende de: 1.17, 1.19, 1.4b, 1.11b)
+Meta: versión N+1 firmada, `ctl.broadcast`, rollback. Solo lo invocan los flujos de cambio (1.20b a 1.20d).
+Specs: `agent-enrollment` "Nueva versión"; `incident-management` "la etiqueta viaja por política"; `product-security` "Guardrails del agente" (el servidor no firma lo que el agente rechazaría).
+- [ ] 1.20.1 Test primero: `PublishPolicy` crea la versión N+1 firmada (`sigs[0]`) y emite `ctl.broadcast` con `policy_version`; una política que viola `policyguard.Validate` NO se firma y el error nombra la regla
+- [ ] 1.20.2 Crear el servicio `PublishPolicy(ctx, tenant, body, change)`: valida con `policyguard`, firma con el Ed25519 del tenant, guarda e incluye `change.requested_by` y `change.approved_by` en el payload; `GET /policies`
 - [ ] 1.20.3 Incluir `host_overrides.protected` y `allowlist` en el cuerpo de la política generada
-- [ ] 1.20.4 Rollback = nueva versión con el cuerpo anterior
+- [ ] 1.20.4 Rollback = nueva versión con el cuerpo anterior (si reduce protección, entra por el flujo de cambio)
+- [ ] 1.20.5 Rechazar `auto_response_enabled` en E1 (movido desde 1.19)
+- [ ] 1.20.6 Auditar cada publicación en `audit_log`
 Tests: integración; el sobre verifica con el dominio del agente (vector compartido de 1.13).
+
+### PR 1.20b Cuatro ojos 1/3: solicitudes de cambio y clasificación (~380 líneas, depende de: 1.20, 1.4c, 1.12b, 1.11b)
+Meta: un cambio que reduce protección queda pendiente y sin firmar; uno que solo la aumenta lo firma una persona con TOTP.
+Specs: `product-security` "Cuatro ojos" ("Cambio que aumenta protección", "Falta el segundo aprobador", "Versión base cambiada", "Tenant con un solo usuario elegible"); design §18.1.
+- [ ] 1.20b.1 Test primero: bajar Critical de 95 a 90 con TOTP firma sin segundo aprobador; un cambio con reducciones queda `pending` y no se firma; un tenant con un único owner y sin approver recibe "falta un segundo usuario elegible"; a las 24 h pasa a `expired`; si se publica N+1 antes, pasa a `stale`
+- [ ] 1.20b.2 Migración `*_change_requests.sql`: `change_requests` (`base_version`, `diff`, `diff_hash`, `reductions`, `requested_by`, `status`, `expires_at`, `used_at`) con RLS
+- [ ] 1.20b.3 Servicio `ProposeChange`: `policyguard.Classify` y `DiffHash`, `RequireRecentTOTP` (1.12b) del solicitante, firma directa o `pending`; el segundo usuario elegible puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant (sin atajo por `platform_admin`)
+- [ ] 1.20b.4 `POST /policies/changes`, `GET /policies/changes`, `GET /policies/changes/{id}` (diff con reducciones resaltadas) y job del worker que vence a las 24 h
+- [ ] 1.20b.5 Agregar al OpenAPI los schemas y rutas de solicitudes de cambio y regenerar
+- [ ] 1.20b.6 Auditar solicitud, vencimiento y `stale`
+Tests: integración Postgres; unit del servicio con reloj inyectado.
+
+### PR 1.20c Cuatro ojos 2/3: aprobación y firma (~340 líneas, depende de: 1.20b)
+Meta: un SEGUNDO usuario aprueba con TOTP; la aprobación se usa una sola vez y se ata a versión base y diff.
+Specs: `product-security` "Cuatro ojos" ("Allowlist aprobada por un segundo usuario", "Autoaprobación", "Aprobador sin rol", "Aprobación reutilizada").
+- [ ] 1.20c.1 Test primero: un approver distinto con TOTP aprueba y se firma N+1 con `requested_by` y `approved_by`; el mismo usuario (otra sesión o dispositivo) es rechazado y auditado; `analyst` y `viewer` reciben 403 y el pedido sigue pendiente; reenviar la aprobación para otro diff o la misma versión se rechaza y audita
+- [ ] 1.20c.2 `POST /policies/changes/{id}/approve` y `/reject`: `UPDATE ... SET used_at` atómico con `status='pending'`, `base_version` vigente y `diff_hash` igual; rol approver u owner, mismo tenant, distinto del solicitante, TOTP reciente
+- [ ] 1.20c.3 Al aprobar, llamar a `PublishPolicy` (1.20) y auditar a ambos actores en `audit_log`
+- [ ] 1.20c.4 Emitir el evento de dominio `policy_reduction_signed` para el aviso de E2 (2.13c)
+- [ ] 1.20c.5 Test de concurrencia: dos aprobaciones simultáneas firman una sola versión
+Tests: integración Postgres.
+
+### PR 1.20d Cuatro ojos 3/3: allowlist y `protegido` como solicitudes (~300 líneas, depende de: 1.20c, 1.19)
+Meta: las dos acciones más comunes que reducen protección entran por el flujo de cuatro ojos.
+Specs: `incident-management` "Etiqueta `protegido`" (la etiqueta llega al agente tras la segunda aprobación) y "Marcar falso positivo"; `web-console` "Gestión de protegido" ("Rol sin permiso"); `tenant-management` "Acción sin permiso"; design §18.1 (quien pide: owner, o analyst desde "falso positivo, agregar a allowlist").
+- [ ] 1.20d.1 Test primero: `owner` marca `protegido` y queda pendiente hasta que un approver distinto apruebe; `viewer` recibe 403 y no cambia nada; `analyst` puede pedir una entrada de allowlist desde un falso positivo
+- [ ] 1.20d.2 `PUT /hosts/{id}/protected` y CRUD de `allowlist_entries` (SHA-256 o firmante, razón, vencimiento) arman un diff y llaman a `ProposeChange`; quitar `protegido` o una entrada aumenta protección y requiere una persona
+- [ ] 1.20d.3 Rechazar en el servidor ítems sin SHA-256 ni firmante y rutas en ubicaciones escribibles por el usuario (`policyguard.Validate`)
+- [ ] 1.20d.4 El falso positivo devuelve la sugerencia de allowlist como pedido prearmado
+- [ ] 1.20d.5 Auditar la solicitud y el resultado
+Tests: integración con RLS y roles.
 
 ## 4. Pista D: sensores Windows
 
@@ -286,6 +427,18 @@ Specs: `endpoint-detection` "Canarios" (los 3 escenarios); `risk-scoring` "Canar
 - [ ] 1.23.5 Caso share: modificación por `System` (PID 4) emite `canary_share_remote` sin aislar el host
 - [ ] 1.23.6 Test de integración Windows: canario real escrito por un proceso de prueba, señal en < 2 s
 Tests: unit de `app/canary.go` en Linux; integración con tag.
+
+### PR 1.23b Canarios fuera de carpetas sincronizadas (~320 líneas, depende de: 1.23)
+Meta: nunca un canario en OneDrive, Google Drive ni Dropbox; ubicación alternativa y retiro sin señal.
+Specs: `endpoint-detection` "Canarios fuera de carpetas sincronizadas con la nube" ("Documentos redirigido a OneDrive", "Sincronización activada después"); `product-security` "Guardrails del agente" (la lista de ubicaciones nunca queda vacía); threat-model AG-7.
+- [ ] 1.23b.1 Test primero (fake): perfil con Documentos y Escritorio dentro de OneDrive no recibe canarios ahí, recibe uno en la raíz del perfil y reporta las ubicaciones omitidas; si una carpeta pasa a sincronizarse, el siguiente escaneo retira el canario sin emitir señal
+- [ ] 1.23b.2 Crear `agent/internal/app/syncroots.go` (lógica pura: omitir, alternar, reportar)
+- [ ] 1.23b.3 Crear `adapters/windows/canary/syncroots.go`: detección por `SyncRootManager` (Cloud Files API), cuentas de OneDrive en el registro, `info.json` de Dropbox y unidad virtual de Google Drive [NV]
+- [ ] 1.23b.4 Escaneo periódico cada 5 min y al cambiar una raíz de sincronización
+- [ ] 1.23b.5 El retiro deliberado se marca en el estado antes de borrar, para que el sensor no emita `canary_modified`
+- [ ] 1.23b.6 Reportar `canary_locations_skipped` en el heartbeat
+- [ ] 1.23b.7 Test de integración Windows (tag `integration`) con una raíz de sincronización simulada
+Tests: lógica en Linux; integración con tag.
 
 ### PR 1.24 Actividad de archivos (~350 líneas, depende de: 1.6, 1.22)
 Meta: agregador por PID en ventanas de 10 s.
@@ -352,7 +505,7 @@ Specs: `agent-enrollment` "Canal mTLS saliente", "Heartbeat", "Reconexión", "Re
 - [ ] 1.30.5 Verificar [NV] `nats.go` por WebSocket a través de Caddy; si falla, documentar el fallback TCP 4222
 Tests: integración con testcontainers.
 
-### PR 1.31 Servicio Windows y tamper (~380 líneas, depende de: 1.21, 1.23 a 1.28, 1.30)
+### PR 1.31 Servicio Windows y tamper (~380 líneas, depende de: 1.8b, 1.21, 1.23, 1.23b, 1.24 a 1.28, 1.30)
 Meta: `shield-agent` como servicio que cablea todo.
 Specs: `endpoint-detection` "Falla de un sensor", "Sin red", "Consumo de recursos".
 - [ ] 1.31.1 Crear `agent/cmd/shield-agent/main.go` (servicio SCM, subcomandos `run`, `status`)
@@ -380,18 +533,40 @@ Specs: `agent-enrollment` "Desinstalación limpia".
 - [ ] 1.33.4 Probar temprano contra Defender con certificado autofirmado (riesgo del proposal) y anotar exclusiones necesarias
 Tests: escenario de laboratorio; humo del build del MSI en CI windows.
 
+### PR 1.33b Release con SBOM, lista de contenido del MSI y upgrade (~330 líneas, depende de: 1.33)
+Meta: el release publica el SBOM, el MSI se arma desde una lista explícita y actualizar es instalar un MSI firmado (sin actualización remota).
+Specs: `product-security` "Desarrollo seguro en CI" ("Release con SBOM"), "Sin actualización remota del agente" ("Actualización por GPO"), "Simulador ransim solo para laboratorio" (no entra al release); design §18.6, §18.7, ADR 16.
+- [ ] 1.33b.1 Test primero: el job de contenido compara el MSI contra `agent/packaging/msi/files.txt` y falla si hay un archivo de más (por ejemplo un binario de `ransim`)
+- [ ] 1.33b.2 Crear `.github/workflows/release.yml`: `permissions: contents: read` por defecto y escritura solo en el job de release; acciones fijadas por SHA; nunca compila con `-tags ransimlab`
+- [ ] 1.33b.3 Generar el SBOM con `syft` y publicarlo junto con los artefactos del release
+- [ ] 1.33b.4 Crear `agent/packaging/msi/files.txt` y armar el MSI solo con esa lista; el firmado OV/EV se hace fuera de las máquinas de desarrollo (S2, runbook de release)
+- [ ] 1.33b.5 Test de laboratorio de upgrade: instalar vN, enrolar, instalar vN+1 con el MSI; el host conserva identidad, política cacheada y cola, y el heartbeat reporta la versión nueva
+- [ ] 1.33b.6 Test: un tag de prueba (`workflow_dispatch` en modo dry-run) produce SBOM y no publica `ransim`
+Tests: humo del release en CI windows; laboratorio.
+
 ## 6. Deploy, docs, laboratorio
 
-### PR 1.34 Deploy con docker compose (~380 líneas, depende de: 1.9, 1.15)
-Meta: servidor completo desde `.env.example`.
-Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos", "Reinicio", "Variable obligatoria faltante", "Servicio caído".
-- [ ] 1.34.1 Crear `deploy/docker-compose.yml` y `docker-compose.dev.yml` (caddy, nats, postgres, api, ingest, worker, pg-backup) con healthchecks
-- [ ] 1.34.2 Crear `deploy/.env.example` con solo marcadores (variables del design §2)
+### PR 1.34 Deploy con docker compose (~330 líneas, depende de: 1.9, 1.9b, 1.15)
+Meta: servidor completo desde `.env.example`, con secretos por archivo.
+Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos", "Reinicio", "Variable obligatoria faltante", "Servicio caído"; `product-security` "Secretos del plano de control".
+- [ ] 1.34.1 Crear `deploy/docker-compose.yml` y `docker-compose.dev.yml` (caddy, nats, postgres, api, ingest, worker) con healthchecks y `secrets:` montados desde `deploy/secrets/` en `/run/secrets` con modo `0400`
+- [ ] 1.34.2 Crear `deploy/.env.example` solo con configuración no secreta y rutas `*_FILE` (variables del design §2); `deploy/secrets/README.md` con la lista de archivos secretos esperados
 - [ ] 1.34.3 Crear `deploy/caddy/Caddyfile` (agents.<dom> con client auth obligatorio, app.<dom> TLS normal, redirección HTTP)
-- [ ] 1.34.4 Crear `deploy/backup/` (`pg_dump -Fc` diario, retención 14 días)
-- [ ] 1.34.5 Dockerfile de `shieldd`
-- [ ] 1.34.6 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz`
+- [ ] 1.34.4 Dockerfile de `shieldd`
+- [ ] 1.34.5 CI: job que hace `docker compose config` y levanta el stack dev con humo de `/healthz`
+- [ ] 1.34.6 Test: con `SHIELD_ENV=production` y la master key como variable de entorno, el contenedor `api` no arranca (1.9b)
 Tests: `down` y `up` conservan datos; HTTP plano redirige.
+
+### PR 1.34b Restricción de la consola por red y backups (~330 líneas, depende de: 1.34, 1.13b)
+Meta: `app.<dom>` restringible a oficina o VPN, sin cortar enrolamiento, API móvil ni el canal de agentes; backups de base y de secretos.
+Specs: `product-security` "Superficie de administración restringible" ("Consola desde fuera de la lista", "Enrolamiento con la restricción activa"), "Secretos del plano de control" (backup cifrado fuera del servidor); `control-plane-deployment` backups; design §18.4, §18.5.
+- [ ] 1.34b.1 Test primero (compose dev, red Docker de subred conocida): con `SHIELD_ADMIN_ALLOWED_CIDRS` ajena, `app.<dom>/` responde 403 sin llegar a la API; `/api/v1/agent/enroll` y `/api/v1/mobile/*` (login incluido) NO responden 403; `agents.<dom>` no cambia; con la subred propia responde 200; sin la variable, la restricción está apagada
+- [ ] 1.34b.2 Modificar `deploy/caddy/Caddyfile`: matcher `remote_ip` con exclusión de esas rutas y `respond 403`, activo solo si la variable no está vacía
+- [ ] 1.34b.3 Crear `deploy/backup/` (`pg_dump -Fc` diario, retención 14 días; movido desde 1.34)
+- [ ] 1.34b.4 Crear `deploy/backup/backup-secrets.sh`: empaqueta `deploy/secrets/` y lo cifra con `age` para una clave pública; la privada queda fuera del servidor; test de ida y vuelta
+- [ ] 1.34b.5 Documentar en `deploy/caddy/README.md` las exclusiones y por qué
+- [ ] 1.34b.6 CI: job que corre las pruebas de Caddy
+Tests: `down` y `up` conservan datos; pruebas de Caddy en CI.
 
 ### PR 1.35 Documentación E1 en español (~300 líneas, depende de: 1.34, 1.33)
 Meta: instalación, piloto, rollback, restore.
@@ -402,55 +577,96 @@ Specs: `control-plane-deployment` "Salud y guía en español", "Restore".
 - [ ] 1.35.4 Ensayo cronometrado de instalación en Linux limpio (< 30 min) y restore con tenants, hosts e incidentes
 Tests: ensayo registrado en el PR.
 
+### PR 1.35b Rotación de la clave de tenant y re-enrolamiento (~380 líneas, depende de: 1.15, 1.29, 1.13b)
+Meta: reemplazar la clave de firma de un tenant, de rutina o por compromiso.
+Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Simulacro de clave de tenant filtrada"); design §18.9 punto 2.
+- [ ] 1.35b.1 Test primero: tras `rotate-key --compromised` y el re-enrolamiento, el agente rechaza un sobre firmado con la clave vieja; la rotación de rutina (`kind=key_rotation` firmada por la clave vigente) se acepta y fija la nueva
+- [ ] 1.35b.2 `shieldd tenant rotate-key [--compromised]`: genera la clave nueva y, con `--compromised`, revoca la vieja sin firmar nada con ella
+- [ ] 1.35b.3 Sobre `kind=key_rotation` firmado por la clave vigente (rotación de rutina), con `seq`
+- [ ] 1.35b.4 Agente: aceptar `key_rotation`; `shield-agent enroll --force` con un token nuevo reemplaza la clave fijada del tenant y los certificados
+- [ ] 1.35b.5 Revocar los certificados de agente emitidos bajo la clave comprometida
+- [ ] 1.35b.6 Auditar en servidor y en la auditoría local (1.8b)
+Tests: integración server + agente con fakes; flujo en Linux.
+
+### PR 1.35c Runbook de compromiso de plataforma, rotación de CA y simulacro (~350 líneas, depende de: 1.35b, 1.34b, 1.36)
+Meta: respuesta ensayada antes del primer cliente pago.
+Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" (ambos escenarios); design §18.9; `SECURITY.md`.
+- [ ] 1.35c.1 Test primero (integración): durante la rotación de CA emisora, agentes con certificado de la CA vieja y de la nueva conectan; con `--compromised` el de la vieja se rechaza
+- [ ] 1.35c.2 `shieldd pki rotate-issuer [--compromised]`: emite una CA emisora nueva desde la raíz offline; Caddy confía en ambas durante la transición
+- [ ] 1.35c.3 Crear `docs/runbooks/platform-compromise.md` con los 6 pasos de §18.9: contener (kill switch y restringir la consola), clave de tenant, CA emisora, raíz comprometida, hosts aislados con break-glass (disponible desde 2.7) y reconstruir desde backup limpio con rotación de secretos y revisión de la auditoría local (y de la copia externa si C5 está habilitada)
+- [ ] 1.35c.4 Escenario `lab/Invoke-LabScenario.ps1 -Scenario key-compromise`: clave de tenant "filtrada", re-enrolamiento de los agentes, rechazo de sobres con la clave vieja, duración registrada
+- [ ] 1.35c.5 Registrar el simulacro en el PR (requisito antes del primer cliente pago) y repasar `SECURITY.md` (contacto y plazos)
+Tests: integración con PKI; simulacro de laboratorio registrado.
+
 ### PR 1.36 Simulador `ransim` y laboratorio (~390 líneas, depende de: 1.31)
 Meta: reproducir ransomware seguro en la VM Hyper-V.
-Specs: `endpoint-detection` "Simulador de cifrado toca un canario", "Medición en laboratorio"; `risk-scoring` "Critical en sombra".
-- [ ] 1.36.1 Crear `tools/ransim/main.go`: exige `C:\ransim-lab.marker` y `RANSIM_LAB=1`, solo opera dentro de `C:\ransim\`
+Specs: `endpoint-detection` "Simulador de cifrado toca un canario", "Medición en laboratorio"; `risk-scoring` "Critical en sombra"; `product-security` "Simulador ransim solo para laboratorio" ("Sin marcador de laboratorio", "Ruta fuera del laboratorio", "Reversión").
+- [ ] 1.36.1 Crear `tools/ransim/main.go` con TODO el código bajo `//go:build ransimlab`: exige `C:\ransim-lab.marker` y `RANSIM_LAB=1`, solo opera dentro de `C:\ransim\`
 - [ ] 1.36.2 Cifrado AES-CTR con clave conocida, `ransim restore`, renombre `.ransim`, notas por carpeta, toca canarios de prueba, perfiles lento y rápido
 - [ ] 1.36.3 Crear `lab/Invoke-LabScenario.ps1` con escenario `ransim-basic` y medición de latencia, CPU y RAM (`typeperf`)
-- [ ] 1.36.4 Test unit: rechaza rutas fuera de `C:\ransim\` y falta de marcador
+- [ ] 1.36.4 Test unit: sin marcador termina sin tocar archivos; con marcador y ruta `C:\Users` se niega; rechaza rutas fuera de `C:\ransim\`; `ransim restore` devuelve el contenido original
 - [ ] 1.36.5 `--sabotage` solo en VM con checkpoint (documentado)
 Tests: `go test ./tools/...`; corrida de 50 en laboratorio para el p95.
 
+### PR 1.36b `ransim` aislado del producto (~220 líneas, depende de: 1.36, 1.33b)
+Meta: el simulador no puede terminar dentro del agente, del instalador ni del release.
+Specs: `product-security` "Simulador ransim solo para laboratorio" ("Fuga al producto"); design §18.8; threat-model SC-6.
+- [ ] 1.36b.1 Test primero: un fixture en el que `agent` importa `tools/ransim` hace fallar el test de arquitectura
+- [ ] 1.36b.2 Crear `agent/internal/arch/ransim_test.go` y su par en `server`: `go list -deps -tags ransimlab ./...` no incluye `tools/ransim`
+- [ ] 1.36b.3 Job de CI `ransim-isolation`: `go build ./...` normal no produce binario de `ransim`; `go build ./tools/ransim` sin tag falla por constraints; los workflows no contienen `ransimlab`
+- [ ] 1.36b.4 Confirmar que el chequeo de contenido del MSI de 1.33b falla si aparece `ransim`
+Tests: los de arriba, en ubuntu.
+
 ## 7. Pista E: web mínima
 
-### PR 1.37 Web base: auth, layout, cliente de API (~350 líneas, depende de: 1.2, 1.12)
+### PR 1.37 Web base: auth, layout, cliente de API (~390 líneas, depende de: 1.2, 1.12b)
 Meta: Next.js (App Router, TS) en español con login.
 Specs: `web-console` "Idioma"; `tenant-management` "Autenticación de usuarios".
 - [ ] 1.37.1 Crear `web/` con Next.js, cliente tipado desde `contracts/gen/ts`, mismo origen (`/api/*`)
-- [ ] 1.37.2 Pantalla de login con TOTP, `layout` y navegación en español, manejo de sesión vencida
+- [ ] 1.37.2 Pantalla de login con TOTP, enrolamiento obligatorio de TOTP en el primer login (todos los roles), `layout` y navegación en español, manejo de sesión vencida y de cuenta bloqueada
 - [ ] 1.37.3 Config de Vitest + Testing Library, ESLint y typecheck
 - [ ] 1.37.4 Mock del OpenAPI para tests
 - [ ] 1.37.5 Test: textos en español en la pantalla de login y el layout
 Tests: `pnpm --filter web test`; CI ubuntu.
 
-### PR 1.38 Web: hosts (~380 líneas, depende de: 1.19, 1.37)
+### PR 1.38 Web: hosts (~380 líneas, depende de: 1.19, 1.20d, 1.37)
 Meta: lista, detalle, `protegido`, estado de conexión.
 Specs: `web-console` "Vista de hosts" ("Host sin contacto"), "Gestión de protegido" ("Rol sin permiso"), "Conexión en vivo perdida".
-- [ ] 1.38.1 Test primero: host "sin contacto" muestra la hora del último heartbeat; viewer no ve el control `protegido`
+- [ ] 1.38.1 Test primero: host "sin contacto" muestra la hora del último heartbeat; viewer no ve el control `protegido`; owner solicita `protegido` y ve "pendiente de segunda aprobación"
 - [ ] 1.38.2 Lista de hosts (score, nivel, conexión, heartbeat, modo, etiqueta)
-- [ ] 1.38.3 Detalle de host con control de `protegido` solo para `owner`
+- [ ] 1.38.3 Detalle de host con control "Solicitar protegido" solo para `owner` (cuatro ojos, 1.20d)
 - [ ] 1.38.4 Polling cada 5 s y banner "datos desactualizados" con reintento
 Tests: Vitest con mock del contrato.
 
-### PR 1.39 Web: incidentes y allowlist (~380 líneas, depende de: 1.38)
+### PR 1.39 Web: incidentes y allowlist (~380 líneas, depende de: 1.38, 1.20d)
 Meta: lista y detalle con línea de tiempo, clasificación, allowlist, tokens.
 Specs: `web-console` "Vista de incidentes" ("Detalle en sombra"); `incident-management` "Marcar falso positivo".
 - [ ] 1.39.1 Test primero: detalle en sombra muestra señales, score y "habría aislado"
 - [ ] 1.39.2 Lista y detalle de incidentes con línea de tiempo
 - [ ] 1.39.3 Acción resolver o falso positivo con nota y oferta de allowlist
-- [ ] 1.39.4 Pantallas de allowlist y de tokens de enrolamiento (con lote CSV)
+- [ ] 1.39.4 Pantallas de allowlist (el alta es una solicitud de cambio) y de tokens de enrolamiento (con lote CSV)
 - [ ] 1.39.5 Pantalla de política (ver versión y avance de aplicación)
 Tests: Vitest.
 
-### PR 1.40 E2E web y latencia de visualización (~250 líneas, depende de: 1.39, 1.34)
+### PR 1.39b Web: cambios pendientes y aprobación (~370 líneas, depende de: 1.39, 1.20c, 1.18b, 1.12b)
+Meta: el segundo aprobador ve el diff, las reducciones resaltadas y aprueba con TOTP.
+Specs: `product-security` "Cuatro ojos" (todos los escenarios, vista); `tenant-management` "Fuerza bruta sobre una cuenta" (desbloqueo); "Guardrails del agente" (alerta visible).
+- [ ] 1.39b.1 Test primero: un aprobador distinto ve el diff con reducciones resaltadas y aprueba con TOTP; el solicitante no ve el botón de aprobar; un pedido `stale` o `expired` no se aprueba y ofrece "rehacer"; un tenant con un único usuario elegible muestra el aviso
+- [ ] 1.39b.2 Pantalla "Cambios pendientes" (lista, detalle, diff, aprobar o rechazar con diálogo de TOTP)
+- [ ] 1.39b.3 Aviso de onboarding: "se necesitan dos usuarios elegibles para reducir protección"
+- [ ] 1.39b.4 Banner de alertas de guardrail (1.18b) por tenant
+- [ ] 1.39b.5 Pantalla de usuarios: desbloquear cuenta y reset de TOTP (owner)
+Tests: Vitest con mock del contrato.
+
+### PR 1.40 E2E web y latencia de visualización (~290 líneas, depende de: 1.39b, 1.34)
 Meta: Playwright contra compose dev; cierre de E1.
 Specs: `web-console` "Latencia de visualización" ("Evento nuevo"); `tenant-management` "Test RLS automatizado" (nivel UI).
 - [ ] 1.40.1 Configurar Playwright contra `docker compose` dev
 - [ ] 1.40.2 Test: evento publicado por NATS aparece en la lista en <= 10 s sin recargar
 - [ ] 1.40.3 Test: usuario del tenant A no ve host ni incidente del tenant B
 - [ ] 1.40.4 Test: servidor cae y la consola muestra "datos desactualizados" y se recupera
-- [ ] 1.40.5 Job de CI e2e (manual o en `main`)
+- [ ] 1.40.5 Test: un owner solicita una entrada de allowlist, un approver distinto la aprueba con TOTP y la política nueva queda publicada; el solicitante no puede autoaprobar; 5 TOTP fallidos bloquean la cuenta
+- [ ] 1.40.6 Job de CI e2e (manual o en `main`)
 Tests: los de arriba.
 
 Hito: con 1.40 cerrado, Entrega 1 se pilotea en sombra (ver `docs/runbooks/pilot.md`).
@@ -501,25 +717,53 @@ Specs: `host-isolation` "Auto-aislamiento apagado por defecto" (ambos escenarios
 - [ ] 2.4.4 Medir latencia hasta aislamiento en laboratorio (meta p95 <= 5 s, también sin servidor)
 Tests: unit del ejecutor con fakes; integración del kill.
 
-### PR 2.5 Comandos firmados en el agente (~350 líneas, depende de: 1.30, 2.3)
+### PR 2.5 Comandos firmados en el agente (~360 líneas, depende de: 1.30, 2.3, 1.8b)
 Meta: `rpc.cmd.pending`, verificación y `release`.
-Specs: `host-isolation` "Liberación firmada y break-glass" ("Orden repetida").
-- [ ] 2.5.1 Test primero: orden inválida, vencida (10 min), repetida, de otro host o de otro tenant se rechaza y audita
+Specs: `host-isolation` "Liberación firmada y break-glass" ("Orden repetida"); `product-security` "Sin actualización remota del agente" ("Comando de actualización").
+- [ ] 2.5.1 Test primero: orden inválida, vencida (10 min), repetida, de otro host o de otro tenant se rechaza y audita; un tipo de comando desconocido (por ejemplo `update`) se rechaza y audita
 - [ ] 2.5.2 Crear `agent/internal/app/commands.go` (verifica con 1.5, aplica `isolate` o `release`)
 - [ ] 2.5.3 `Isolator.Release` borra todos los filtros del proveedor propio y vuelve a `none`
 - [ ] 2.5.4 Evento `evt.<agent>.audit` por cada comando rechazado
 - [ ] 2.5.5 Reaccionar a `cmd.<agent>` (nudge) y a `pending_cmds` del heartbeat
 Tests: unit; integración con NATS.
 
-### PR 2.6 Servidor: comandos, aprobaciones y auditoría inmutable (~390 líneas, depende de: 1.18, 1.13)
-Meta: tablas y repositorios, `audit_log` encadenado.
-Specs: `incident-management` "Auditoría inmutable" ("Intento de borrar auditoría").
-- [ ] 2.6.1 Test primero (integración): UPDATE o DELETE sobre `audit_log` falla para `shield_app` y queda registrado el intento
-- [ ] 2.6.2 Migración `0004_e2_schema.sql`: `commands`, `approvals`, `approval_challenges`, `audit_log` (`prev_hash`, `hash`), `killswitches`, `mobile_devices`, `reports`, `intel_bundles` con RLS donde corresponda
-- [ ] 2.6.3 `REVOKE UPDATE, DELETE` + trigger que rechaza ambos
-- [ ] 2.6.4 Repo `server/internal/adapters/postgres/audit.go` con cadena de hash y verificación
-- [ ] 2.6.5 Auditar cambios de estado de incidentes y etiqueta `protegido` (retrofit de 1.18 y 1.19)
-Tests: integración; el test de RLS de 1.11 sigue verde con tablas nuevas.
+### PR 2.5b Evidencia local para `isolate` (C1) (~320 líneas, depende de: 2.5, 1.8b)
+Meta: un servidor comprometido no puede aislar hosts sanos; un analista sí puede actuar sobre un host con cualquier evidencia local.
+Specs: `host-isolation` "Aislamiento solo con evidencia local" (los 3 escenarios); `product-security` "Guardrails del agente" ("Orden `isolate` sin evidencia local"); threat-model Top 2, decisión C1.
+- [ ] 2.5b.1 Test primero (fake con `Clock`): sin score local >= 40 en 24 h, un `isolate` firmado y válido se rechaza (`isolate_without_local_evidence`) con 0 llamadas al Isolator; con 45 hace 3 h se ejecuta; con evidencia de hace 25 h se rechaza; la contención parcial ordenada por el servidor sigue la misma regla; el auto-aislamiento por score local propio no cambia
+- [ ] 2.5b.2 Crear `agent/internal/domain/evidence.go`: máximo de score con hora; constantes embebidas `MinEvidenceScore=40` (Medium) y `EvidenceWindow=24h`, no configurables por política (test que lo confirma)
+- [ ] 2.5b.3 Persistir el máximo en bbolt (bucket `evidence`, sobrevive reinicio, rotación por ventana)
+- [ ] 2.5b.4 En `commands.go` (2.5), consultar la evidencia antes de `isolate`, auditar en 1.8b y reportar `evt.<agent>.audit`
+- [ ] 2.5b.5 Heartbeat del agente informa `local_max_score_24h` (OpenAPI y regeneración); el servidor rechaza de entrada un pedido de aislamiento manual sin evidencia, con el mensaje "sin evidencia local: usar el firewall del cliente"
+- [ ] 2.5b.6 Anotar en el PR la decisión C1 y su revisión junto con C2
+Tests: unit del dominio y de `commands.go` con fakes; integración del heartbeat.
+
+### PR 2.6 Servidor: tablas de E2 y auditoría de incidentes (~260 líneas, depende de: 1.18, 1.13, 1.11b)
+Meta: tablas de comandos, aprobaciones y demás con RLS; retrofit de auditoría en incidentes. `audit_log` ya existe desde 1.11b.
+Specs: `incident-management` "Auditoría inmutable" (cobertura de los cambios de estado).
+- [ ] 2.6.1 Test primero (integración): cada cambio de estado de un incidente genera una entrada en `audit_log`; el test RLS de 1.11 sigue verde con las tablas nuevas
+- [ ] 2.6.2 Migración `*_e2_schema.sql`: `commands`, `approvals`, `approval_challenges`, `killswitches`, `mobile_devices`, `reports`, `intel_bundles` con RLS donde corresponda
+- [ ] 2.6.3 Auditar los cambios de estado de incidentes (retrofit de 1.18). La etiqueta `protegido` y la allowlist ya se auditan desde 1.20d
+Tests: integración; los tests de 1.18 y 1.19 siguen verdes.
+
+### PR 2.6b Copia externa de la auditoría (C5) (~380 líneas, depende de: 1.11b, 1.9b, 1.17)
+Meta: copia append-only de `audit_log` en un bucket S3-compatible con Object Lock, apagada por defecto en el piloto.
+Specs: `product-security` "Copia externa de la auditoría" ("Bucket inalcanzable", "Apagada en el piloto"); threat-model CP-4, decisión C5.
+- [ ] 2.6b.1 Test primero (MinIO con Object Lock en testcontainers): con `AUDIT_OFFSITE_ENABLED=true` cada lote de `audit_log` aparece como objeto inmutable con `prev_hash`; borrar o sobrescribir el objeto falla por retención; apagada no envía nada; con el bucket caído la acción auditada igual se completa y el envío se reintenta
+- [ ] 2.6b.2 Crear `server/internal/adapters/auditsink/s3.go` (cliente S3-compatible [NV librería y licencia], retención Object Lock en modo compliance, claves `tenant/aaaa/mm/dd/<seq_desde>-<seq_hasta>.json`)
+- [ ] 2.6b.3 Job `jobs.auditship` del worker: envía las entradas con `seq` mayor que `shipped_through_seq` (tabla `audit_shipping_state`) después del commit, con backoff
+- [ ] 2.6b.4 Config `AUDIT_OFFSITE_ENABLED` (false por defecto), `AUDIT_S3_ENDPOINT`, `AUDIT_S3_BUCKET`, `AUDIT_S3_ACCESS_KEY_FILE`, `AUDIT_S3_SECRET_KEY_FILE` (1.9b); agregarlas a `deploy/.env.example` y a los secrets de compose
+- [ ] 2.6b.5 Anotar en `docs/runbooks/secrets.md` el gate "habilitada antes de vender"
+Tests: integración con MinIO.
+
+### PR 2.6c Verificación y atraso de la copia externa (~250 líneas, depende de: 2.6b)
+Meta: detectar una auditoría reescrita y mostrar cuando la copia se atrasa.
+Specs: `product-security` "Copia externa de la auditoría" ("Servidor comprometido borra la auditoría", "Bucket inalcanzable").
+- [ ] 2.6c.1 Test primero: `shieldd audit verify --offsite` detecta una fila reescrita en Postgres comparando contra la copia; un atraso mayor a 15 min marca "copia externa atrasada"
+- [ ] 2.6c.2 Comando `shieldd audit verify [--offsite]`
+- [ ] 2.6c.3 `GET /audit/status` con `offsite_enabled`, `shipped_through_seq` y atraso
+- [ ] 2.6c.4 Agregar la verificación contra la copia externa al paso 6 de `docs/runbooks/platform-compromise.md`
+Tests: integración con MinIO.
 
 ### PR 2.7 Break-glass offline (~380 líneas, depende de: 2.3, 2.6)
 Meta: código HMAC ligado a `host_id + isolation_id`.
@@ -531,13 +775,13 @@ Specs: `host-isolation` "Break-glass offline".
 - [ ] 2.7.5 Test de laboratorio: host aislado sin red se libera en el momento
 Tests: unit del HMAC; laboratorio.
 
-### PR 2.8 Kill switch en el servidor (~350 líneas, depende de: 2.6)
+### PR 2.8 Kill switch en el servidor (~350 líneas, depende de: 2.6, 1.12b)
 Meta: epoch firmado, broadcast, confirmación y alerta a los 60 s.
 Specs: `host-isolation` "Kill switch" (en servidor); `web-console` "Kill switch activado".
-- [ ] 2.8.1 Test primero: activar sube `killswitch_epoch`, publica `ctl.broadcast` firmado en cuentas afectadas (global = todas) y audita
-- [ ] 2.8.2 Handlers `POST /killswitch` con scope global, tenant u host (re-auth TOTP, `platform_admin` para global)
+- [ ] 2.8.1 Test primero: activar sube `killswitch_epoch`, publica `ctl.broadcast` firmado en cuentas afectadas (global = todas) y audita; lo activa una sola persona con TOTP, sin segundo aprobador
+- [ ] 2.8.2 Handlers `POST /killswitch` con scope global, tenant u host (`RequireRecentTOTP` de 1.12b, `platform_admin` para global); emite el evento de dominio `killswitch_activated` para el aviso de E2 (2.17b)
 - [ ] 2.8.3 Heartbeat devuelve epoch nuevo; marca confirmados y alerta a los que no confirman en 60 s
-- [ ] 2.8.4 Permitir `auto_response_enabled` por tenant (quita el rechazo de 1.19.5) con advertencia si no hay contacto secundario
+- [ ] 2.8.4 Permitir `auto_response_enabled` por tenant (quita el rechazo de 1.20.5) con advertencia si no hay contacto secundario
 Tests: integración con NATS y Postgres.
 
 ### PR 2.9 Kill switch en el agente (~250 líneas, depende de: 2.5, 2.8)
@@ -560,7 +804,7 @@ Specs: `mobile-approval` "Registro y revocación de dispositivos" ("Teléfono pe
 - [ ] 2.10.4 Handler `POST /approvals/{id}/challenge`
 Tests: unit del dominio; integración.
 
-### PR 2.11 Decisión de aprobación y entrega de la orden (~380 líneas, depende de: 2.10, 2.5)
+### PR 2.11 Decisión de aprobación y entrega de la orden (~380 líneas, depende de: 2.10, 2.5, 2.5b)
 Meta: verificar ECDSA P-256, consumir nonce atómico y emitir `isolate` firmado.
 Specs: `mobile-approval` "Aprobación válida", "Challenge repetido", "Challenge vencido", "Aprobado sin conexión"; `incident-management` "Critical en protegido".
 - [ ] 2.11.1 Test primero: firma válida emite comando; nonce repetido, vencido, otro incidente, otro tenant o dispositivo no registrado se rechaza y audita
@@ -589,6 +833,25 @@ Specs: `mobile-approval` "Escalamiento sin timeout destructivo" (los 2 escenario
 - [ ] 2.13.5 Jobs `JOBS` en la cuenta `SHIELD` (work-queue `jobs.push`)
 Tests: integración con reloj acelerado.
 
+### PR 2.13b Adaptador SMTP y `jobs.mail` (~350 líneas, depende de: 2.13, 1.9b)
+Meta: canal de email con TLS obligatorio, reintentos y estado visible. Lo usan el aviso fuera de banda y el reporte.
+Specs: `product-security` "Aviso fuera de banda" ("Relay SMTP caído"; sin enlaces de acción ni tokens); design §18.3.
+- [ ] 2.13b.1 Test primero (servidor SMTP falso): rechaza texto plano (TLS obligatorio); con el relay caído reintenta con backoff durante 24 h y marca "aviso no entregado"; el contenido solo lleva un enlace genérico a la consola, sin enlaces de acción ni tokens
+- [ ] 2.13b.2 Crear `server/internal/adapters/mail/smtp.go` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`, contraseña por `SMTP_PASSWORD_FILE`)
+- [ ] 2.13b.3 Job `jobs.mail` en `JOBS` y tabla `notices` (estado, intentos, `delivered_at`, `failed_at`)
+- [ ] 2.13b.4 Plantilla del aviso con `text/template` (tenant, acción, actor, aprobador, hora, IP de origen, resumen del diff, enlace genérico)
+- [ ] 2.13b.5 `GET /notices?status=failed` para la consola
+Tests: unit con servidor SMTP falso; integración del worker.
+
+### PR 2.13c Disparadores del aviso: políticas, owners y dispositivos (C3) (~300 líneas, depende de: 2.13b, 1.20c, 1.12b, 2.10)
+Meta: un email a TODOS los owners activos, sin importar la sesión que hizo el cambio.
+Specs: `product-security` "Aviso fuera de banda" ("Sesión secuestrada reduce protección", "Cambio del email de un owner", "Dispositivo móvil registrado"); decisión C3.
+- [ ] 2.13c.1 Test primero: una versión firmada con reducciones avisa a ambos owners en <= 5 min; el cambio del email de un owner avisa a la dirección anterior y a los demás; el registro de un dispositivo móvil (C3) avisa a todos los owners aunque haya pasado login y TOTP; si el relay cae, la acción se completa igual
+- [ ] 2.13c.2 Suscribirse a los eventos `policy_reduction_signed` (1.20c), `owner_changed` (1.12b) y `device_registered` (2.10)
+- [ ] 2.13c.3 Capturar el email anterior antes de aplicar el cambio
+- [ ] 2.13c.4 Auditar cada aviso (enviado o fallido)
+Tests: integración con SMTP falso y reloj acelerado.
+
 ### PR 2.14 Mobile: login, TOTP y registro de dispositivo (~380 líneas, depende de: 1.2, 2.10)
 Meta: Expo dev build que firma P-256 con biometría.
 Specs: `mobile-approval` "Registro de dispositivos"; abre decisión [NV] de librería.
@@ -607,11 +870,11 @@ Specs: `mobile-approval` "Aprobación válida", "Biometría fallida", "Challenge
 - [ ] 2.15.4 Prueba manual en dispositivo real (biometría)
 Tests: Jest; manual en hardware.
 
-### PR 2.16 Web E2: auditoría, liberar y aprobaciones (~380 líneas, depende de: 1.39, 2.6, 2.11)
+### PR 2.16 Web E2: auditoría, liberar y aprobaciones (~380 líneas, depende de: 1.39b, 2.6, 2.6c, 2.11)
 Meta: controles de respuesta en la consola.
 Specs: `web-console` "Liberar host"; `incident-management` "Aprobación vence" (vista); `incident-reporting` "Consulta posterior".
-- [ ] 2.16.1 Test primero: liberar pide TOTP y emite orden firmada; se audita
-- [ ] 2.16.2 Vista de auditoría (solo lectura) con verificación de la cadena de hashes
+- [ ] 2.16.1 Test primero: liberar pide TOTP (una sola persona, sin segundo aprobador) y emite la orden firmada y el evento `release_issued`; sin TOTP válido no emite y se audita el intento
+- [ ] 2.16.2 Vista de auditoría (solo lectura) con verificación de la cadena de hashes y estado de la copia externa (2.6c)
 - [ ] 2.16.3 Botón liberar host con re-auth TOTP y estado de entrega
 - [ ] 2.16.4 Estados de aprobación en el incidente (pendiente, aprobado, denegado, vencido, sin respuesta, "push no entregado")
 Tests: Vitest.
@@ -625,15 +888,24 @@ Specs: `web-console` "Kill switch activado"; `mobile-approval` "Registro y revoc
 - [ ] 2.17.4 Advertencia al activar auto-aislamiento sin secundario
 Tests: Vitest; e2e Playwright de kill switch.
 
+### PR 2.17b Disparadores del aviso: kill switch y liberación (~250 líneas, depende de: 2.13b, 2.8, 2.16)
+Meta: las acciones de emergencia las hace una persona, pero siempre avisan fuera de banda; una falla de envío se ve en la consola.
+Specs: `product-security` "Acciones de emergencia con una sola persona" ("Kill switch durante un incidente", "Liberación sin TOTP"); "Aviso fuera de banda" ("Relay SMTP caído", kill switch global).
+- [ ] 2.17b.1 Test primero: el kill switch de un tenant avisa a sus owners; el global avisa a los owners de todos los tenants y a los `platform_admin`; la liberación avisa; con el relay caído el kill switch se aplica igual y la consola muestra "aviso no entregado"
+- [ ] 2.17b.2 Suscribirse a `killswitch_activated` (2.8) y `release_issued` (2.16)
+- [ ] 2.17b.3 Web: banner "aviso no entregado" con reintento (usa `GET /notices?status=failed`)
+- [ ] 2.17b.4 E2E Playwright: un owner activa el kill switch con TOTP sin segundo aprobador y el aviso queda registrado
+Tests: Vitest e integración.
+
 ## 10. Reporte, feed y cierre
 
-### PR 2.18 Reporte por plantilla (~350 líneas, depende de: 2.11, 1.18)
+### PR 2.18 Reporte por plantilla (~350 líneas, depende de: 2.11, 1.18, 2.13b)
 Meta: Markdown + JSON en <= 60 s, sin LLM.
 Specs: `incident-reporting` "Reporte base por plantilla", "Reporte ante contención parcial", "Persistencia y auditoría del reporte".
 - [ ] 2.18.1 Test primero: reporte con todos los campos; en protegido dice "pendiente de aprobación" y no "aislado"; `LLM_ENABLED=false` lo genera igual
 - [ ] 2.18.2 Crear `server/internal/app/report.go` con `text/template` (host, horarios, curva, señales, acciones, estado, checklist)
 - [ ] 2.18.3 Job `jobs.report` al pasar a `contained` o Critical; guardar en `reports` y auditar envío
-- [ ] 2.18.4 Envío a los contactos del tenant (canal de notificación definido en 2.12/2.13) y vista en el incidente
+- [ ] 2.18.4 Envío a los contactos del tenant con el adaptador `mail` de 2.13b y vista en el incidente
 - [ ] 2.18.5 Test de integración que mide <= 60 s
 Tests: integración del worker.
 
@@ -685,14 +957,16 @@ Specs: `host-isolation` "Contención parcial"; design §10 fila "Bloqueo SMB ent
 - [ ] 2.23.4 Servidor pasa la atribución al host origen si está enrolado
 Tests: integración y laboratorio.
 
-### PR 2.24 Laboratorio E2, runbooks y criterios de cierre (~300 líneas, depende de: 2.4, 2.7, 2.9, 2.18, 2.22)
+### PR 2.24 Laboratorio E2, runbooks y criterios de cierre (~330 líneas, depende de: 2.4, 2.5b, 2.7, 2.9, 2.18, 2.22)
 Meta: validar todos los criterios de éxito de E2.
 Specs: `host-isolation` "Sin servidor"; criterios de éxito del proposal.
 - [ ] 2.24.1 Escenarios de `lab/` : aislamiento <= 5 s p95 con y sin servidor, sobrevive a reinicio y kill, SMB abierto se corta en <= 1 s
 - [ ] 2.24.2 Medir CPU < 2 % y RAM < 150 MB con y sin respuesta
-- [ ] 2.24.3 Actualizar `docs/runbooks/rollback.md` con enforce, kill switch y desinstalación de filtros
+- [ ] 2.24.3 Actualizar `docs/runbooks/rollback.md` con enforce, kill switch y desinstalación de filtros; aclarar que el aislamiento preventivo manual de un host sin evidencia local queda fuera del MVP (usar el firewall del cliente, C1)
 - [ ] 2.24.4 Guía de paso a enforce por tenant (criterio de FP cumplido, hosts no críticos primero)
 - [ ] 2.24.5 Test de reporte base <= 60 s tras aislar en laboratorio
+- [ ] 2.24.6 Calibrar con los datos de sombra los valores INICIALES de `policyguard` (High 60 a 85, Critical 85 a 98, topes, decaimiento) y registrar el ajuste; si cambian, entran con un instalador nuevo (design §18.6)
+- [ ] 2.24.7 Repasar la lista "Gates antes de vender" del proposal (pentest, legal, OV/EV, feed, passkeys C4, copia externa de auditoría C5) y dejar el estado de cada una
 Tests: corridas registradas en el PR.
 
 ---
@@ -701,43 +975,82 @@ Tests: corridas registradas en el PR.
 
 | Slice | Depende de |
 |-------|-----------|
-| 1.1 | nada |
-| 1.2, 1.3, 1.9 | 1.1 |
-| 1.4, 1.5 | 1.3 |
-| 1.6 | 1.4, 1.5 |
+| 1.1a | nada |
+| 1.1b | 1.1a (se mergea antes que todo lo demás) |
+| 1.2, 1.3, 1.4b, 1.9 | 1.1b |
+| 1.4 | 1.3 |
+| 1.4c | 1.4b |
+| 1.5 | 1.3 |
+| 1.5b | 1.5, 1.4b, 1.4c |
+| 1.6 | 1.4, 1.5b |
 | 1.7, 1.8 | 1.6 |
-| 1.10 a 1.11 | 1.9, 1.10 |
-| 1.12 | 1.11 |
-| 1.13 | 1.9 |
+| 1.8b | 1.8, 1.5b |
+| 1.9b, 1.10 | 1.9 |
+| 1.11 | 1.10 |
+| 1.11b | 1.11 |
+| 1.12 | 1.11, 1.9b |
+| 1.12b | 1.12, 1.11b |
+| 1.13 | 1.9, 1.9b |
+| 1.13b | 1.13, 1.12 |
 | 1.14 | 1.13 |
 | 1.15 | 1.2, 1.12, 1.13, 1.14 |
 | 1.16 | 1.10, 1.14 |
 | 1.17, 1.18 | 1.16 |
+| 1.18b | 1.16, 1.11b, 1.8b |
 | 1.19 | 1.18 |
-| 1.20 | 1.17, 1.19 |
+| 1.20 | 1.17, 1.19, 1.4b, 1.11b |
+| 1.20b | 1.20, 1.4c, 1.12b, 1.11b |
+| 1.20c | 1.20b |
+| 1.20d | 1.20c, 1.19 |
 | 1.21 | 1.6 |
 | 1.22 | 1.21 |
 | 1.23, 1.24, 1.25, 1.28 | 1.6 y 1.22 |
+| 1.23b | 1.23 |
 | 1.26, 1.27 | 1.6 |
 | 1.29 | 1.8, 1.15 |
 | 1.30 | 1.8, 1.16, 1.17, 1.29 |
-| 1.31 | 1.21, 1.23 a 1.28, 1.30 |
+| 1.31 | 1.8b, 1.21, 1.23, 1.23b, 1.24 a 1.28, 1.30 |
 | 1.32, 1.36 | 1.31 |
 | 1.33 | 1.31, 1.32 |
-| 1.34 | 1.9, 1.15 |
+| 1.33b | 1.33 |
+| 1.34 | 1.9, 1.9b, 1.15 |
+| 1.34b | 1.34, 1.13b |
 | 1.35 | 1.33, 1.34 |
-| 1.37 | 1.2, 1.12 |
-| 1.38 | 1.19, 1.37 |
-| 1.39 | 1.38 |
-| 1.40 | 1.34, 1.39 |
-| E2 | ver cada slice |
+| 1.35b | 1.15, 1.29, 1.13b |
+| 1.35c | 1.35b, 1.34b, 1.36 |
+| 1.36b | 1.36, 1.33b |
+| 1.37 | 1.2, 1.12b |
+| 1.38 | 1.19, 1.20d, 1.37 |
+| 1.39 | 1.38, 1.20d |
+| 1.39b | 1.39, 1.20c, 1.18b, 1.12b |
+| 1.40 | 1.34, 1.39b |
+| 2.5 | 1.30, 2.3, 1.8b |
+| 2.5b | 2.5, 1.8b |
+| 2.6 | 1.18, 1.13, 1.11b |
+| 2.6b | 1.11b, 1.9b, 1.17 |
+| 2.6c | 2.6b |
+| 2.8 | 2.6, 1.12b |
+| 2.11 | 2.10, 2.5, 2.5b |
+| 2.13b | 2.13, 1.9b |
+| 2.13c | 2.13b, 1.20c, 1.12b, 2.10 |
+| 2.16 | 1.39b, 2.6, 2.6c, 2.11 |
+| 2.17b | 2.13b, 2.8, 2.16 |
+| 2.18 | 2.11, 1.18, 2.13b |
+| 2.24 | 2.4, 2.5b, 2.7, 2.9, 2.18, 2.22 |
+| Resto de E2 | ver cada slice |
 
 ## Riesgos de la cadena
 
 | Riesgo | Efecto | Mitigación |
 |--------|--------|-----------|
-| 64 PRs en cadena con muchas pistas | Cuello de botella de revisión y rebases | `stacked-to-main` con PR tracker en borrador y pistas A, B, D, E en paralelo |
+| 90 PRs en cadena con muchas pistas | Cuello de botella de revisión y rebases | `stacked-to-main` con PR tracker en borrador y pistas A, B, D, E en paralelo; `auto-chain` aplica un slice autónomo por vez |
 | 1.2 depende de generadores [NV licencias] y del tamaño del generado | Puede pasar de 400 líneas | `linguist-generated`; si el lead no lo acepta, subir a `size:exception` solo para ese PR |
 | Hallazgos [NV] (ETW, WFP, NATS por wss) | Pueden cambiar el diseño de 1.14, 1.22, 2.1 a 2.3 | Cada PR lleva su tarea de resolución y, si rompe el diseño, vuelve a `sdd-design` |
-| Retrofit de auditoría (2.6.5) toca 1.18 y 1.19 | Cambios en código ya mergeado | Slice 2.6 propio, tests de 1.18 y 1.19 deben seguir verdes |
+| Retrofit de auditoría (2.6.3) toca 1.18 | Cambios en código ya mergeado | `audit_log` ya existe desde 1.11b; el retrofit es solo de incidentes y los tests de 1.18 deben seguir verdes |
 | Tamaño real de ETW (600 a 900 líneas) | 1.21 y 1.22 podrían exceder | Ya están cortados en dos; si hace falta, se parte `kernelprocess.go` a un tercero |
+| Límites numéricos de `policyguard` mal calibrados | Rechazos de políticas legítimas o límites flojos | Son INICIALES (decisión del CISO): se calibran en sombra (2.24.6); un cambio exige instalador nuevo (§18.6) |
+| El CI de seguridad bloquea todo desde 1.1b (falsos positivos de `gosec`, ruido de `govulncheck`) | Frena la cadena | Convención `#nosec Gxxx -- motivo` revisada por humano; `govulncheck` solo falla en alcanzables |
+| Sin branch protection en el plan gratuito (SC-7) | Un push directo a `main` esquiva el CI | Convención de mergear solo con CI verde y revisión humana (1.1b.7); evaluar el plan pago antes de vender |
+| La regla C1 (evidencia local >= Medium en 24 h) rechaza un aislamiento legítimo | Un analista no puede aislar un host sin evidencia | Decisión del CISO: queda fuera del MVP; usar el firewall del cliente; se revisa con C2 |
+| Nivel "Medium (40)" no está definido en la spec `risk-scoring` | Ambigüedad entre agente y servidor | Se fija como constante embebida en `host-isolation` y 2.5b; considerar un delta de `risk-scoring` |
+| Gates antes de vender (pentest, legal, OV/EV, feed, C4, C5) | Bloquean el primer cliente pago | No son código: se repasan en 2.24.7 |

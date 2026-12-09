@@ -28,6 +28,28 @@ En Critical, el agente MUST terminar el proceso sospechoso y MUST cortar el SMB 
 - WHEN el agente actúa
 - THEN el proceso termina y el SMB saliente queda bloqueado, con la red restante intacta
 
+### Requirement: Aislamiento solo con evidencia local [E2]
+
+El agente MUST ejecutar `isolate` y la contención parcial ordenados por el servidor SOLO si su propio score local alcanzó Medium (>= 40) en las últimas 24 h. El umbral y la ventana MUST ir embebidos en el binario y MUST NOT ser configurables por política. Sin evidencia local, el agente MUST rechazar la orden, registrarla en su auditoría local y reportarla. El aislamiento preventivo manual de un host sin evidencia queda fuera del MVP (se usa el firewall del cliente). El auto-aislamiento por score local propio no queda alcanzado por esta regla.
+
+#### Scenario: Servidor comprometido ordena aislar un host sano
+
+- GIVEN un host sin score local >= 40 en 24 h
+- WHEN llega un `isolate` con firma válida del tenant
+- THEN el agente lo rechaza, no toca la red y reporta `isolate_without_local_evidence`
+
+#### Scenario: Analista aísla un host con evidencia
+
+- GIVEN un host cuyo score local llegó a 45 hace 3 h
+- WHEN llega un `isolate` firmado y vigente
+- THEN el agente lo ejecuta
+
+#### Scenario: Evidencia vencida
+
+- GIVEN un host cuyo último score >= 40 fue hace 25 h
+- WHEN llega un `isolate` firmado
+- THEN el agente lo rechaza
+
 ### Requirement: Tiempo de aislamiento [E2]
 
 Desde la primera escritura a un canario, el aislamiento efectivo MUST lograrse en <= 5 s (p95), también sin conexión con el servidor.

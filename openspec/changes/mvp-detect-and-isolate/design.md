@@ -213,10 +213,11 @@ Librería `github.com/tailscale/wf` [V BSD-3, en producción en Tailscale, API i
 Sobre firmado. Se firman los bytes exactos, así no hace falta canonicalizar JSON:
 
 ```json
-{"kid":"tenant-<id>-2026-12","payload":"<base64 del JSON>","sig":"<base64 Ed25519>"}
+{"payload":"<base64 del JSON>","sigs":[{"kid":"tenant-<id>-2026-12","sig":"<base64 Ed25519>"}]}
 ```
 
 - `payload` lleva `kind` (`policy|command|killswitch|intel`), `tenant_id`, `target` (agent id o `*`), `seq` monotónico, `issued_at`, `expires_at` y `body`. Los comandos vencen a los 10 min, con tolerancia de reloj de ±5 min corregida con la hora que manda el heartbeat.
+- `sigs` es una LISTA (C2, fase 2): el MVP emite una firma; el agente acepta con al menos una válida de la clave del tenant, ignora las de `kid` desconocido y rechaza una lista vacía.
 - El agente fija la clave pública del tenant al enrolar (y la de plataforma, para intel). Rechaza firma inválida, `seq` menor o igual al último aplicado, vencidos y otro tenant.
 - La política cacheada se re-verifica al cargarla. Si no verifica, el agente arranca en sombra con defaults embebidos.
 - Además de la firma, toda política pasa por los guardrails embebidos (§18.2), al recibirla y al cargarla de la caché. Una firma válida NO alcanza.
@@ -677,6 +678,8 @@ Decisiones del CISO del 2026-12-08. Modelo de amenazas en `docs/security/threat-
 | CI seguro (§18.7) | cadena de suministro | E1 |
 | `ransim` aislado (§18.8) | simulador filtrado al producto | E1 |
 | Runbook de compromiso y `SECURITY.md` (§18.9) | respuesta | E1 |
+| Evidencia local para `isolate` (C1, §18.2) | servidor que aísla una flota sana | E2 |
+| Copia externa de la auditoría (C5, §18.3) | RCE que reescribe la auditoría | E2 |
 
 ### 18.1 Cuatro ojos
 
@@ -733,7 +736,7 @@ sequenceDiagram
 
 - El pedido se ata a `base_version` + `diff_hash` y se usa una sola vez. Si se publica otra versión antes, queda `stale` y se rehace.
 - Quien pide: owner, o analyst desde "falso positivo, agregar a allowlist". Quien aprueba: approver u owner, distinto. Los dos con re-auth TOTP.
-- Un tenant necesita al menos dos usuarios elegibles para reducir protección. La web lo avisa en el onboarding. No hay atajo por `platform_admin`.
+- Un tenant necesita al menos dos usuarios elegibles para reducir protección. El segundo puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant. La web lo avisa en el onboarding. No hay atajo por `platform_admin`.
 - Límite honesto: cuatro ojos vive en el servidor. Frena una sesión robada o un insider, NO a un servidor comprometido, que tiene la clave del tenant. Para eso está §18.2.
 
 ### 18.2 Guardrails del agente
@@ -751,7 +754,8 @@ sequenceDiagram
 
 - **Rechazo**: conserva la vigente, auditoría local `policy_rejected_guardrail` con la regla violada y reporte por `evt.<agent>.audit`. Al cargar de la caché sigue el mismo camino que una firma inválida (§4.6).
 - **Aceptación con reducciones**: auditoría local `policy_reduction_applied` con versión, resumen del diff y `change.requested_by/approved_by`. Ese dato es informativo: lo firma el servidor, no es barrera.
-- Valores iniciales: se revisan con los datos de sombra antes de E2.
+- Valores iniciales: son INICIALES (decisión del CISO) y se calibran con los datos de sombra antes de E2.
+- **C1, evidencia local**: el agente ejecuta `isolate` y la contención parcial ordenados por el servidor solo si su propio score local llegó a Medium (>= 40) en las últimas 24 h (constantes embebidas, no configurables). Se guarda el máximo con hora en bbolt. Sin evidencia: rechazo, auditoría local y reporte. El aislamiento preventivo manual sin evidencia queda fuera del MVP (firewall del cliente). Se revisa junto con C2.
 - Tests: table-driven por regla + fuzz de `Validate`.
 - Límite honesto: un servidor comprometido puede allowlistear un SHA-256 exacto, activar el kill switch u ordenar `isolate` sin salir de los límites. Se detecta por la auditoría local y se responde con §18.9.
 
@@ -762,7 +766,9 @@ sequenceDiagram
 - **Contenido**: tenant, acción, actor, aprobador, hora, IP de origen, resumen del diff y un enlace genérico a la consola. Sin botones de acción ni tokens.
 - **Transporte**: job `jobs.mail` del worker con el adaptador `mail` (SMTP con TLS obligatorio, variables `SMTP_*`). Reintentos con backoff durante 24 h; si falla, banner "aviso no entregado" y auditoría. La acción nunca espera al email. El mismo adaptador entrega el reporte de §8, que no tenía canal definido.
 - Por qué E2: kill switch y liberación son de E2 y el canal SMTP entra con el reporte. En E1 (solo sombra) las reducciones quedan cubiertas por cuatro ojos y auditoría.
+- **C3**: el registro de un dispositivo móvil también dispara el aviso a todos los owners.
 - **Límite honesto**: detecta una sesión secuestrada; un servidor comprometido puede suprimir el email.
+- **C5, copia externa de la auditoría (E2)**: job `jobs.auditship` copia cada entrada de `audit_log` a un bucket S3-compatible con Object Lock (objeto inmutable por lote, con `prev_hash`). Variables `AUDIT_OFFSITE_ENABLED` (apagada por defecto en el piloto) y credenciales por `*_FILE`. Una falla no bloquea la acción: reintenta y avisa "copia externa atrasada". Gate antes de vender: habilitada.
 
 ### 18.4 Autenticación y superficie de administración
 
@@ -818,4 +824,4 @@ Desde el primer PR. Herramientas CLI gratuitas porque CodeQL, secret scanning y 
   4. Raíz comprometida: re-enrolar toda la flota.
   5. Hosts aislados por el atacante: break-glass con el sobre de recuperación offline.
   6. Reconstruir desde un backup limpio, rotar secretos (§18.5) y revisar la auditoría local de los agentes.
-- **Gates antes de vender** (no son código, ver `proposal.md`): pentest de terceros, revisión legal (Ley 25.326, DPA, posible inscripción ante la AAIP), certificado OV/EV y, si se habilita el feed para clientes pagos, confirmación escrita de abuse.ch/Spamhaus.
+- **Gates antes de vender** (no son código, ver `proposal.md`): pentest de terceros, revisión legal (Ley 25.326, DPA, posible inscripción ante la AAIP), certificado OV/EV, passkeys (WebAuthn) para owner y approver (C4), copia externa de la auditoría habilitada (C5) y, si se habilita el feed para clientes pagos, confirmación escrita de abuse.ch/Spamhaus.

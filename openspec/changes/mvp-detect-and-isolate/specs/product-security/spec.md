@@ -110,6 +110,12 @@ El agente MUST validar toda política firmada contra límites embebidos en su bi
 - WHEN el agente la aplica
 - THEN registra en su auditoría local la versión, el diff y quién la pidió y aprobó, y lo reporta (encolado si no hay red)
 
+#### Scenario: Orden `isolate` sin evidencia local
+
+- GIVEN un host cuyo score local no llegó a Medium (40) en las últimas 24 h
+- WHEN el agente recibe un `isolate` válido y firmado por el servidor
+- THEN lo rechaza, lo registra en su auditoría local y lo reporta (ver `host-isolation`, "Aislamiento solo con evidencia local")
+
 #### Scenario: Replay de una política vieja
 
 - GIVEN un agente con la versión 12 aplicada
@@ -118,7 +124,7 @@ El agente MUST validar toda política firmada contra límites embebidos en su bi
 
 ### Requirement: Aviso fuera de banda [E2]
 
-Las políticas que reducen protección, el kill switch, las liberaciones y los cambios sobre owners (alta, baja, cambio de email) MUST disparar un email a TODOS los owners activos del tenant, independiente de la sesión web que hizo el cambio. El kill switch global MUST avisar a los owners de todos los tenants y a los `platform_admin`. El email MUST NOT incluir enlaces de acción ni tokens. Una falla de envío MUST NOT bloquear la acción y MUST verse en la consola.
+Las políticas que reducen protección, el kill switch, las liberaciones y los cambios sobre owners (alta, baja, cambio de email) y el registro de un dispositivo móvil MUST disparar un email a TODOS los owners activos del tenant, independiente de la sesión web que hizo el cambio. El kill switch global MUST avisar a los owners de todos los tenants y a los `platform_admin`. El email MUST NOT incluir enlaces de acción ni tokens. Una falla de envío MUST NOT bloquear la acción y MUST verse en la consola.
 
 #### Scenario: Sesión secuestrada reduce protección
 
@@ -132,11 +138,61 @@ Las políticas que reducen protección, el kill switch, las liberaciones y los c
 - WHEN se guarda el cambio
 - THEN la dirección anterior y los demás owners reciben el aviso
 
+#### Scenario: Dispositivo móvil registrado
+
+- GIVEN un tenant con dos owners
+- WHEN se registra un dispositivo móvil para aprobaciones
+- THEN ambos owners reciben en <= 5 min un email con usuario, dispositivo, hora e IP de origen, aunque el registro haya pasado login y TOTP
+
 #### Scenario: Relay SMTP caído
 
 - GIVEN el relay SMTP inalcanzable
 - WHEN se activa el kill switch
 - THEN el kill switch se aplica igual, el envío se reintenta y la consola muestra "aviso no entregado"
+
+### Requirement: Sobre firmado con lista de firmas [E1]
+
+El sobre firmado (política, comando, kill switch, intel) MUST llevar una LISTA de firmas (`sigs`, cada una con su `kid`), aunque el MVP emita una sola. El agente MUST aceptar el sobre si al menos una firma válida corresponde a la clave del tenant fijada al enrolar, MUST ignorar las firmas de claves desconocidas y MUST rechazar un sobre sin firmas. El formato MUST permitir sumar más adelante la firma de un aprobador sin cambiar el sobre (decisión C2, fase 2).
+
+#### Scenario: Sobre con una sola firma
+
+- GIVEN un sobre del servidor con una firma válida del tenant
+- WHEN el agente lo recibe
+- THEN lo acepta
+
+#### Scenario: Firma extra de clave desconocida
+
+- GIVEN un sobre con la firma válida del tenant y otra de un `kid` desconocido
+- WHEN el agente lo recibe
+- THEN acepta por la firma del tenant e ignora la otra
+
+#### Scenario: Sobre sin firmas
+
+- GIVEN un sobre con `sigs` vacío
+- WHEN el agente lo recibe
+- THEN lo rechaza y lo audita
+
+### Requirement: Copia externa de la auditoría [E2]
+
+El servidor MUST poder copiar cada entrada de `audit_log` a un bucket compatible con S3 con Object Lock, como objetos inmutables que conserven la cadena de hash. La función MUST estar apagada por defecto, MUST configurarse por secretos `*_FILE`, MUST NOT bloquear la acción auditada si falla y MUST mostrar en la consola cuando la copia se atrasa. Antes de vender (decisión C5), MUST estar habilitada.
+
+#### Scenario: Servidor comprometido borra la auditoría
+
+- GIVEN la copia externa habilitada y un atacante con acceso a Postgres que reescribe `audit_log`
+- WHEN se verifica la cadena contra la copia externa
+- THEN la verificación detecta la diferencia y el bucket conserva las entradas originales
+
+#### Scenario: Bucket inalcanzable
+
+- GIVEN la copia externa habilitada y el bucket caído
+- WHEN se activa el kill switch
+- THEN el kill switch se aplica igual, la copia se reintenta y la consola muestra "copia externa atrasada"
+
+#### Scenario: Apagada en el piloto
+
+- GIVEN un despliegue sin `AUDIT_OFFSITE_ENABLED`
+- WHEN corre el worker
+- THEN no se envía nada fuera del servidor
 
 ### Requirement: Sin actualización remota del agente [E1]
 

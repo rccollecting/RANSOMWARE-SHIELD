@@ -103,6 +103,8 @@ No son tareas de código: bloquean el primer cliente pago.
 - [ ] Revisión legal: Ley 25.326, DPA con cada cliente, posible inscripción de la base de datos ante la AAIP
 - [ ] Certificado de firma de código OV/EV comprado, con la clave fuera de las máquinas de desarrollo (S2)
 - [ ] Confirmación escrita de abuse.ch/Spamhaus, solo si se habilita el feed para un tenant pago
+- [ ] Passkeys (WebAuthn) para los roles owner y approver (C4, decisión del CISO)
+- [ ] Copia append-only de la auditoría en bucket con Object Lock, habilitada (C5, decisión del CISO)
 
 ## Success Criteria
 
@@ -127,4 +129,4 @@ No son tareas de código: bloquean el primer cliente pago.
 
 Incluye `product-security`: en E1 suma cuatro ojos, `policyguard`, bloqueo de login y CI de seguridad; en E2, el aviso por email.
 
-Muy por encima de 400 líneas: requiere PRs encadenados (`ask-on-risk`).
+Muy por encima de 400 líneas: PRs encadenados con `auto-chain` y `stacked-to-main` (decisión del CISO, sin decisión pendiente).

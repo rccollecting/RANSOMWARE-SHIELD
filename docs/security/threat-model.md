@@ -9,7 +9,7 @@ Fecha: 2026-12-08. Cambio: `mvp-detect-and-isolate`. Dueño: CISO. Método: STRI
 | # | Amenaza | Impacto | Mitigación principal | Riesgo residual |
 |---|---|---|---|---|
 | 1 | Plano de control comprometido (o sesión de admin robada) apaga la protección en toda la flota: allowlistea el ransomware, sube umbrales, apaga el auto-aislamiento, activa el kill switch, libera hosts | Cifrado masivo sin respuesta | Cuatro ojos; guardrails en el agente; aviso por email fuera de banda; auditoría local en cada agente | **Alto** si cae el servidor: con la clave del tenant puede allowlistear un hash exacto o activar el kill switch sin salir de los límites |
-| 2 | Plano de control comprometido aísla todos los hosts (DoS autoinfligido) | Empresa parada | Guardrails de umbrales y topes (no puede volver ruidosa la detección); break-glass offline con sobre de recuperación; runbook de compromiso | **Alto**: una orden `isolate` firmada es indistinguible de una legítima (ver candidato C1) |
+| 2 | Plano de control comprometido aísla todos los hosts (DoS autoinfligido) | Empresa parada | Guardrails de umbrales y topes (no puede volver ruidosa la detección); break-glass offline con sobre de recuperación; runbook de compromiso | **Alto**: una orden `isolate` firmada es indistinguible de una legítima (mitiga C1: el agente exige evidencia local de nivel Medium) |
 | 3 | Robo de credenciales o de sesión (phishing, fuerza bruta, XSS) | Puerta de entrada a 1 y 2 | TOTP para todos los roles, límite de intentos y bloqueo, cookie `__Host-` SameSite=Strict, re-auth TOTP, cuatro ojos, aviso fuera de banda | **Medio**: TOTP se puede phishear en tiempo real |
 | 4 | Atacante con SYSTEM en el endpoint neutraliza el agente antes de cifrar | Ese host queda sin protección | Watchdog, DACL del servicio, WFP persistente, sesión ETW recreada, heartbeat perdido como señal del servidor, Defender como señal | **Alto**: sin PPL/ELAM, SYSTEM gana (límite aceptado del MVP) |
 | 5 | Cadena de suministro: dependencia, acción de CI o clave de firma comprometida distribuye código malicioso como si fuera nuestro agente | Código como SYSTEM en todos los clientes | Acciones fijadas por SHA, Dependabot, `govulncheck`, `gosec`, `gitleaks`, `pnpm audit`, SBOM, clave de firma en token fuera de las máquinas de desarrollo, sin auto-update remoto | **Medio**: sin branch protection en el plan gratuito |
@@ -130,7 +130,7 @@ flowchart LR
 | CP-1 | S | Fuerza bruta o credential stuffing | TOTP para todos los roles, límite por IP y por cuenta, bloqueo temporal | D§7, D§18.4; tenant-management/Autenticación de usuarios | Bajo |
 | CP-2 | S, E | Sesión de admin robada usada para reducir protección | Cookie `__Host-` SameSite=Strict, CSRF, re-auth TOTP, cuatro ojos, aviso fuera de banda | D§7, D§18.1, D§18.3; product-security/Cuatro ojos, Aviso fuera de banda | Medio: dos usuarios elegibles comprometidos pasan |
 | CP-3 | T | RCE en el servidor: roba la clave del tenant y firma lo que quiera | Guardrails del agente; secretos por archivo; consola restringible por red; runbook de compromiso | D§18.2, D§18.4, D§18.5, D§18.9 | Alto (Top 1 y 2) |
-| CP-4 | T, R | Borrado o edición de la auditoría | Append-only, cadena de hash, `REVOKE` y trigger; auditoría local en cada agente | D§5.3; incident-management/Auditoría inmutable | Medio: `shield_owner` o un RCE pueden reescribir (candidato C5) |
+| CP-4 | T, R | Borrado o edición de la auditoría | Append-only, cadena de hash, `REVOKE` y trigger; auditoría local en cada agente | D§5.3; incident-management/Auditoría inmutable | Medio: `shield_owner` o un RCE pueden reescribir (mitiga C5, E2) |
 | CP-5 | I | Fuga entre tenants (bug de RLS, conexión reciclada) | RLS forzada, `set_config` local a la transacción, test RLS en CI | D§5.3; tenant-management/Aislamiento de datos por RLS | Bajo |
 | CP-6 | I | Robo de `SHIELD_MASTER_KEY` o de `deploy/secrets/` | Docker secrets o archivo `0400`, nunca en `.env`; backup cifrado fuera del servidor; rotación documentada; CA raíz offline | D§18.5; product-security/Secretos del plano de control | Medio |
 | CP-7 | D | Bloqueo de cuentas usado para dejar a los owners sin acceso en pleno ataque | Bloqueo temporal de 15 min, desbloqueo por otro owner | D§18.4; tenant-management/Autenticación de usuarios | Bajo |
@@ -141,7 +141,7 @@ flowchart LR
 
 | ID | STRIDE | Amenaza | Mitigación | Dónde vive | Residual |
 |---|---|---|---|---|---|
-| WEB-1 | S | Phishing de contraseña y TOTP en tiempo real | TOTP, cuatro ojos, aviso fuera de banda | D§7, D§18.1, D§18.3 | Medio (candidato C4) |
+| WEB-1 | S | Phishing de contraseña y TOTP en tiempo real | TOTP, cuatro ojos, aviso fuera de banda | D§7, D§18.1, D§18.3 | Medio (C4: passkeys antes de vender) |
 | WEB-2 | T | XSS con datos que controla el atacante (nombres de proceso, rutas, narrativa) | React escapa por defecto; narrativa como texto escapado; nada de HTML crudo con datos de agentes | D§7, D§8 | Bajo |
 | WEB-3 | T | CSRF | SameSite=Strict + token CSRF en mutaciones | D§7 | Bajo |
 | WEB-4 | E | IDOR o escalada de rol | La API Go decide permisos; Next.js nunca toca Postgres; RLS | D§5.3, D§7 | Bajo |
@@ -154,7 +154,7 @@ flowchart LR
 | MOB-2 | T, R | Replay o manipulación de una aprobación | Nonce de un solo uso, TTL 120 s, payload canónico firmado | D§7; mobile-approval/Challenge firmado y biometría | Bajo |
 | MOB-3 | I | El push filtra datos del incidente | El push lleva solo `approval_id` y un texto genérico | D§7 | Bajo |
 | MOB-4 | E | Fatiga de aprobaciones | Nada se aprueba desde la notificación; el detalle muestra host e impacto | D§7 | Medio |
-| MOB-5 | S | Un servidor comprometido registra un dispositivo propio para aprobar | Registro con login + TOTP | D§7 | Medio (candidato C3) |
+| MOB-5 | S | Un servidor comprometido registra un dispositivo propio para aprobar | Registro con login + TOTP | D§7 | Bajo con C3 (aviso por email al registrar un dispositivo, E2) |
 
 ### CI y cadena de suministro
 
@@ -194,24 +194,23 @@ flowchart LR
 - **SYSTEM en el endpoint** (Top 4): sin PPL/ELAM, un atacante con SYSTEM puede apagar el agente. Se detecta por heartbeat perdido, no se impide.
 - **Aviso fuera de banda**: detecta una sesión secuestrada, no un servidor comprometido (que puede suprimir el email).
 
-## Candidatos (pendientes de decisión del CISO)
+## Decisiones del CISO (2026-12-08)
 
-| # | Idea | A favor | En contra |
+| # | Idea | Decisión | Detalle |
 |---|---|---|---|
-| C1 | El agente acepta `isolate` solo si él mismo reportó High o Critical en las últimas N horas | Un servidor comprometido no puede aislar hosts sanos (Top 2) | Impide el aislamiento manual preventivo |
-| C2 | Firma del aprobador verificada en el agente (claves de aprobador ancladas fuera del servidor) | Cuatro ojos que sobrevive a un servidor comprometido | PKI de usuarios; alta y baja de aprobadores más compleja |
-| C3 | Aviso fuera de banda también al registrar un dispositivo móvil | Cierra MOB-5 | Más emails |
-| C4 | Passkeys (WebAuthn) en lugar de TOTP | Resiste phishing en tiempo real | Más trabajo en web y mobile |
-| C5 | Copia append-only de la auditoría fuera del servidor | Sobrevive a un RCE | Otro servicio que operar |
+| C1 | El agente acepta `isolate` solo con evidencia local | **ADOPTADO, modificado** | El agente ejecuta `isolate` (y la contención parcial) solo si SU PROPIO score local llegó a Medium (>= 40) en las últimas 24 h. El aislamiento preventivo manual de un host sin evidencia local queda fuera del MVP (se usa el firewall del cliente). Por qué: un servidor comprometido no puede aislar una flota sana, y un analista igual puede actuar sobre un host con cualquier evidencia. Se revisa junto con C2 |
+| C2 | Firma del aprobador verificada en el agente | **DIFERIDO a fase 2** | El formato del sobre firmado MUST soportar desde ya una lista de firmas (compatible hacia adelante). En el MVP viaja una sola firma, la del tenant |
+| C3 | Aviso fuera de banda al registrar un dispositivo móvil | **ADOPTADO (E2)** | Email a todos los owners activos cuando se registra un dispositivo. Cierra MOB-5 |
+| C4 | Passkeys (WebAuthn) para owner y approver | **DIFERIDO, gate antes de vender** | TOTP en el MVP. Passkeys para los roles owner y approver antes del primer cliente pago |
+| C5 | Copia append-only de la auditoría fuera del servidor | **ADOPTADO (E2), gate antes de vender** | Bucket compatible con S3 con Object Lock, configurado por secretos `*_FILE`. Apagado por defecto en el piloto |
 
-## Gates antes de vender
+Adiciones del equipo de seguridad confirmadas como decisiones del CISO:
 
-No son tareas de código. Están en `proposal.md`:
-
-- [ ] Pentest de terceros
-- [ ] Revisión legal: Ley 25.326, DPA con cada cliente, posible inscripción de la base ante la AAIP
-- [ ] Certificado de firma de código OV/EV comprado (S2)
-- [ ] Confirmación escrita de términos comerciales de abuse.ch/Spamhaus, si se habilita el feed para un tenant pago
+- Marcar un host `protegido` y agregar `mgmt_ips` cuentan como reducciones de protección (cuatro ojos).
+- El agente rechaza `mgmt_ips` más amplias que /24 (IPv4) o /64 (IPv6).
+- Cambiar el email de un owner avisa también a la dirección anterior.
+- Los límites numéricos (High 60 a 85, Critical 85 a 98, topes, decaimiento) son valores INICIALES: se calibran en modo sombra antes de E2.
+- Un tenant necesita dos aprobadores elegibles para reducir protección. El segundo puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant (no hay atajo por `platform_admin`).
 
 ## Cuándo actualizar este documento
 
