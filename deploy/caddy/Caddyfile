@@ -1,0 +1,86 @@
+# Caddy del plano de control. Un solo archivo para Linux (docker compose) y
+# Windows Server (servicio nativo): lo que cambia entre los dos va por
+# variables de entorno con default para compose.
+#
+#   SHIELD_APP_DOMAIN       consola web y API (app.<dominio>)
+#   SHIELD_AGENTS_DOMAIN    canal de agentes con mTLS (agents.<dominio>)
+#   ACME_EMAIL              cuenta ACME
+#   SHIELD_TLS_ISSUER       acme (default) o internal (piloto sin dominio público)
+#   SHIELD_ADMIN_ALLOWED_CIDRS  redes que pueden abrir la consola (default: todas)
+#   SHIELD_API_UPSTREAM     api:8080 en compose, 127.0.0.1:8080 en Windows
+#   SHIELD_AGENT_UPSTREAM   api:8081 en compose, 127.0.0.1:8081 en Windows
+#   SHIELD_WEB_ROOT         /srv/web en compose
+#   SHIELD_AGENTS_CA_FILE   CA emisora de agentes (la escribe `shieldd pki init`)
+
+{
+	email {$ACME_EMAIL}
+	# Con TLS interno, Caddy NO instala su raíz en el almacén de confianza del
+	# sistema: los agentes la reciben explícita con --server-ca-file.
+	skip_install_trust
+	servers {
+		protocols h1 h2
+	}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+}
+
+{$SHIELD_APP_DOMAIN} {
+	tls {
+		issuer {$SHIELD_TLS_ISSUER:acme}
+	}
+	import security_headers
+	encode zstd gzip
+
+	# Consola restringible por red (design §18.4). El enrolamiento de agentes
+	# y la API móvil quedan afuera: tienen su propia autenticación.
+	@outside_admin_networks {
+		not remote_ip {$SHIELD_ADMIN_ALLOWED_CIDRS:0.0.0.0/0 ::/0}
+		not path /api/v1/agent/enroll /api/v1/mobile/*
+	}
+	respond @outside_admin_networks "Acceso restringido" 403
+
+	handle /api/* {
+		reverse_proxy {$SHIELD_API_UPSTREAM:api:8080} {
+			header_up -X-Shield-Client-Cert
+		}
+	}
+
+	handle {
+		root * "{$SHIELD_WEB_ROOT:/srv/web}"
+		try_files {path} {path}/index.html /index.html
+		file_server
+	}
+}
+
+{$SHIELD_AGENTS_DOMAIN} {
+	tls {
+		issuer {$SHIELD_TLS_ISSUER:acme}
+		client_auth {
+			mode require_and_verify
+			trust_pool file "{$SHIELD_AGENTS_CA_FILE:/run/secrets/agents_ca.pem}"
+		}
+	}
+	import security_headers
+
+	# Solo las rutas del agente. Caddy pisa el header con el certificado de
+	# cliente ya verificado; shieldd lo vuelve a verificar contra la CA.
+	handle /v1/agent/* {
+		reverse_proxy {$SHIELD_AGENT_UPSTREAM:api:8081} {
+			header_up X-Shield-Client-Cert {http.request.tls.client.certificate_der_base64}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

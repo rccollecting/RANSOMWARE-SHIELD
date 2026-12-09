@@ -1,0 +1,4 @@
+{"meta":{"name":"smb-remote","expect":"malicious","description":"Cifrado remoto desde otra máquina por SMB: el proceso local es System (pid 4, nunca se mata), se ve el canario del share modificado por la sesión remota, la ráfaga de extensión y la escritura masiva."}}
+{"at":"0s","type":"mass_file_modification","pid":4,"image":"System","path":"D:\\Compartido\\RRHH\\legajos.xlsx","detail":{"files":"500","window":"10s","remote_client":"10.0.20.57","remote_user":"CLIENTE\\svc-scan"}}
+{"at":"2s","type":"canary_share_remote","pid":4,"image":"System","path":"D:\\Compartido\\~$00_shield_aaa.xlsx","detail":{"remote_client":"10.0.20.57","remote_user":"CLIENTE\\svc-scan","share":"Compartido"}}
+{"at":"4s","type":"extension_change_burst","pid":4,"image":"System","path":"D:\\Compartido\\RRHH\\legajos.xlsx.akira","detail":{"new_ext":".akira","files":"470","window":"10s","remote_client":"10.0.20.57"}}

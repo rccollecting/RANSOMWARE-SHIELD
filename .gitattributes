@@ -1,18 +1,5 @@
-# Se desarrolla en Windows y se despliega en Linux:
-# todo el texto se guarda con LF para que los scripts no se rompan en el servidor.
-* text=auto eol=lf
-
-# Scripts de Windows (agente de endpoint) mantienen CRLF
+* text=auto
 *.ps1 text eol=crlf
 *.psm1 text eol=crlf
-*.bat text eol=crlf
-*.cmd text eol=crlf
-
-# Binarios
-*.png binary
-*.jpg binary
-*.ico binary
-*.pdf binary
-*.zip binary
-*.exe binary
-*.dll binary
+*.go text eol=lf
+*.sh text eol=lf

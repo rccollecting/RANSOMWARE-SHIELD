@@ -6,7 +6,7 @@ Plataforma de ciberseguridad automatizada: detecta comportamiento de ransomware 
 
 ## Estado
 
-🟡 **Fase de especificación.** Todavía no hay código: el alcance de la primera versión se está definiendo con Spec-Driven Development (SDD).
+🟢 **Entrega 1 implementada (modo sombra).** El agente detecta y registra lo que *habría* hecho; nunca aísla ni mata procesos. La Entrega 2 (respuesta: aislamiento WFP, aprobación móvil, kill switch, reportes, feed) sigue en `openspec/changes/mvp-detect-and-isolate/tasks.md`. Ajustes de implementación respecto del diseño: [`docs/decisions/0001-implementacion-e1.md`](docs/decisions/0001-implementacion-e1.md).
 
 ## Principios de diseño
 
@@ -19,11 +19,44 @@ Plataforma de ciberseguridad automatizada: detecta comportamiento de ransomware 
 ## Estructura
 
 ```
-openspec/              Especificaciones y cambios (SDD)
-├── config.yaml        Configuración del proyecto
-├── specs/             Especificaciones vigentes
-└── changes/           Cambios en curso y archivados
+agent/                 Agente Windows (Go): sensores, score, política firmada, outbox
+  cmd/shield-agent/    servicio + CLI (install, uninstall, status)
+  cmd/shield-watchdog/
+  packaging/           install-agent.ps1
+server/                Plano de control (Go): shieldd api | worker | all | migrate | pki | bootstrap
+  migrations/          SQL con RLS forzada por tenant
+web/                   Consola (Next.js, export estático)
+contracts/
+  openapi/             shield.v1.yaml: fuente de verdad de la API
+  gen/go/              tipos Go compartidos (shieldv1)
+  gen/ts/              tipos TS generados (pnpm gen:ts)
+  policyguard/         límites embebidos en el agente y clasificación de reducciones
+deploy/                docker compose (Linux), Caddy, backup, scripts de Windows Server
+docs/                  instalación, runbooks y decisiones (en español)
+tools/ransim/          simulador de cifrado SOLO para laboratorio (-tags ransimlab)
+openspec/              especificaciones y cambios (SDD)
 ```
+
+## Desplegar
+
+- Windows Server: [`docs/runbooks/deploy-windows.md`](docs/runbooks/deploy-windows.md)
+- Linux con docker compose: [`docs/install.md`](docs/install.md)
+- Piloto en sombra: [`docs/runbooks/pilot.md`](docs/runbooks/pilot.md)
+
+## Desarrollo
+
+Requisitos: Go 1.27+, Node 26+, pnpm 12+, PostgreSQL 18 (para tests de integración).
+
+| Qué | Comando |
+|---|---|
+| Contratos y límites | `cd contracts/policyguard && go test ./...` |
+| Unit del agente (cualquier SO) | `cd agent && go test ./internal/domain/... ./internal/app/...` |
+| Agente completo (Windows) | `cd agent && go test ./...` |
+| Integración Windows (admin) | `cd agent && go test -tags=integration ./internal/adapters/windows/...` |
+| Unit del servidor | `cd server && go test ./...` |
+| Integración del servidor | `cd server && SHIELD_TEST_DB_URL=postgres://... go test -tags=integration ./...` |
+| Web | `pnpm --filter web test` y `pnpm --filter web build` |
+| Tipos TS desde el OpenAPI | `pnpm gen:ts` |
 
 ## Seguridad del repositorio
 

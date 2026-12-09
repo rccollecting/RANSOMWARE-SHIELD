@@ -1,0 +1,1011 @@
+openapi: 3.0.3
+info:
+  title: Ransomware Shield API
+  version: 1.0.0
+  description: |
+    API del plano de control. Fuente de verdad de los tipos (design §12).
+
+    - Web y mobile: `https://app.<dominio>/api/v1/*`, sesión por cookie
+      `__Host-shield_session` (HttpOnly, Secure, SameSite=Strict) + header
+      `X-CSRF-Token` en toda mutación. Las mutaciones sensibles exigen además
+      `X-TOTP-Code` (re-autenticación TOTP).
+    - Agentes: `https://agents.<dominio>/v1/agent/*` con mTLS (certificado
+      emitido al enrolar, SAN URI `urn:shield:tenant:<t>:agent:<a>`). El
+      enrolamiento va por `app.<dominio>/api/v1/agent/enroll` con token.
+
+    Errores: siempre `ErrorBody`. Códigos: unauthorized, forbidden,
+    totp_required, totp_invalid, csrf, not_found, validation,
+    guardrail_violation, locked, rate_limited, conflict, e1_not_allowed,
+    internal.
+
+    Status de autenticación: sin sesión o sesión vencida, 401 `unauthorized`.
+    Re-autenticación en una sesión válida: falta `X-TOTP-Code`, 403
+    `totp_required`; código incorrecto o reusado, 403 `totp_invalid`. En el
+    login (pre-sesión) un TOTP inválido es 401 `totp_invalid`. Los pasos
+    pre-sesión (`/auth/login`, `/auth/totp`, `/auth/totp/enroll`) no exigen
+    CSRF. En los 422 de `guardrail_violation`, `details` es una lista de
+    `Violation`.
+servers:
+  - url: https://app.example.com/api/v1
+    description: Web, mobile y enrolamiento. Las rutas /v1/agent/* NO van acá
+  - url: https://agents.example.com
+    description: Canal de agentes con mTLS. `agents_url` del enrolamiento es este origen, sin ruta
+tags:
+  - name: auth
+  - name: hosts
+  - name: incidents
+  - name: policy
+  - name: admin
+  - name: agent
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-shield_session
+    agentMTLS:
+      type: mutualTLS
+  parameters:
+    TOTPCode:
+      name: X-TOTP-Code
+      in: header
+      required: true
+      description: Código TOTP vigente (re-autenticación para acciones sensibles).
+      schema: { type: string, pattern: '^[0-9]{6}$' }
+    CSRF:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string }
+        code: { type: string }
+        details: {}
+
+    # ── Auth y usuarios ────────────────────────────────────────────
+    Role:
+      type: string
+      enum: [platform_admin, owner, approver, analyst, viewer]
+    User:
+      type: object
+      required: [id, email, role, tenant_id, tenant_name, totp_enrolled, disabled, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        tenant_id: { type: string, format: uuid }
+        tenant_name: { type: string }
+        totp_enrolled: { type: boolean }
+        disabled: { type: boolean }
+        locked_until: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        last_login_at: { type: string, format: date-time, nullable: true }
+    Me:
+      type: object
+      required: [user, csrf_token]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        csrf_token: { type: string }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    LoginResponse:
+      type: object
+      required: [next]
+      properties:
+        next: { type: string, enum: [totp, totp_enroll] }
+    TOTPEnrollStart:
+      type: object
+      required: [secret, otpauth_url]
+      properties:
+        secret: { type: string }
+        otpauth_url: { type: string }
+    TOTPCodeBody:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+    CreateUserRequest:
+      type: object
+      required: [email, role, password]
+      properties:
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        password: { type: string, minLength: 12 }
+    UpdateUserRequest:
+      type: object
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+        disabled: { type: boolean }
+
+    # ── Agente: tipos de cable (también usados por la web) ─────────
+    SignalType:
+      type: string
+      enum: [canary_modified, canary_share_remote, mass_file_modification, extension_change_burst,
+             ransom_note_created, shadow_copy_delete_cmd, bcdedit_recovery_disabled,
+             backup_catalog_delete_cmd, shadow_copy_count_drop, backup_service_stopped,
+             defender_detection, defender_cfa_block, defender_tamper, agent_tamper, intel_hash_match]
+    Level:
+      type: string
+      enum: [none, medium, high, critical]
+    Mode:
+      type: string
+      enum: [shadow, enforce]
+    Signal:
+      type: object
+      required: [id, ts, type, severity, confidence, p, allowed]
+      properties:
+        id: { type: string }
+        ts: { type: string, format: date-time }
+        type: { $ref: '#/components/schemas/SignalType' }
+        severity: { type: number }
+        confidence: { type: number }
+        p: { type: number }
+        pid: { type: integer }
+        image: { type: string, description: Ruta completa del ejecutable del proceso atribuido }
+        image_sha256: { type: string }
+        signer: { type: string }
+        path: { type: string, description: Archivo afectado por la operación }
+        allowed: { type: boolean }
+        detail: { type: object, additionalProperties: { type: string } }
+    Contributor:
+      type: object
+      required: [type, p, n]
+      properties:
+        type: { $ref: '#/components/schemas/SignalType' }
+        p: { type: number }
+        n: { type: integer }
+    Action:
+      type: object
+      required: [kind, would_have]
+      properties:
+        kind: { type: string, enum: [request_approval, kill_process, cut_smb, isolate_full] }
+        would_have: { type: boolean }
+        target_pid: { type: integer }
+        reason: { type: string }
+    Decision:
+      type: object
+      required: [id, ts, level, prev_level, score, contributors, mode, protected, actions, policy_version]
+      properties:
+        id: { type: string }
+        ts: { type: string, format: date-time }
+        level: { $ref: '#/components/schemas/Level' }
+        prev_level: { $ref: '#/components/schemas/Level' }
+        score: { type: integer }
+        contributors: { type: array, items: { $ref: '#/components/schemas/Contributor' } }
+        mode: { $ref: '#/components/schemas/Mode' }
+        protected: { type: boolean }
+        actions: { type: array, items: { $ref: '#/components/schemas/Action' } }
+        attributed_pid: { type: integer }
+        attributed_image: { type: string }
+        policy_version: { type: integer, format: int64 }
+    AuditEntry:
+      type: object
+      required: [kind, message]
+      properties:
+        kind: { type: string }
+        message: { type: string }
+        detail: { type: object, additionalProperties: { type: string } }
+    AgentEvent:
+      type: object
+      required: [id, kind, ts]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [signal, decision, audit, response] }
+        ts: { type: string, format: date-time }
+        signal: { $ref: '#/components/schemas/Signal' }
+        decision: { $ref: '#/components/schemas/Decision' }
+        audit: { $ref: '#/components/schemas/AuditEntry' }
+    EventBatch:
+      type: object
+      required: [events]
+      properties:
+        events: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/AgentEvent' } }
+    EventBatchResult:
+      type: object
+      required: [accepted, duplicates, rejected]
+      properties:
+        accepted: { type: integer }
+        duplicates: { type: integer }
+        rejected: { type: integer }
+
+    # ── Política ───────────────────────────────────────────────────
+    Weight:
+      type: object
+      required: [severity, confidence, cap]
+      properties:
+        severity: { type: number }
+        confidence: { type: number }
+        cap: { type: number }
+    AllowlistEntry:
+      type: object
+      required: [id, kind, reason]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [sha256, signer] }
+        sha256: { type: string }
+        signer: { type: string }
+        path_prefix: { type: string }
+        host_id: { type: string }
+        reason: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+    Policy:
+      type: object
+      required: [version, mode, response, thresholds, weights, decay, allowlist, canaries,
+                 host_overrides, server_ips, mgmt_ips, heartbeat_seconds, killswitch_epoch]
+      properties:
+        version: { type: integer, format: int64 }
+        mode: { $ref: '#/components/schemas/Mode' }
+        response:
+          type: object
+          required: [auto_enabled]
+          properties: { auto_enabled: { type: boolean } }
+        thresholds:
+          type: object
+          required: [high, critical]
+          properties:
+            high: { type: integer }
+            critical: { type: integer }
+        weights: { type: object, additionalProperties: { $ref: '#/components/schemas/Weight' } }
+        decay:
+          type: object
+          required: [half_life_seconds, window_seconds]
+          properties:
+            half_life_seconds: { type: integer }
+            window_seconds: { type: integer }
+        allowlist: { type: array, items: { $ref: '#/components/schemas/AllowlistEntry' } }
+        canaries:
+          type: object
+          required: [enabled, locations, rotate_days]
+          properties:
+            enabled: { type: boolean }
+            locations: { type: array, items: { type: string, enum: [documents, desktop, pictures, profile_root, volume_roots, share_roots] } }
+            rotate_days: { type: integer }
+        host_overrides:
+          type: object
+          required: [protected]
+          properties:
+            protected: { type: array, items: { type: string } }
+        server_ips: { type: array, items: { type: string } }
+        mgmt_ips: { type: array, items: { type: string } }
+        heartbeat_seconds: { type: integer }
+        killswitch_epoch: { type: integer, format: int64 }
+        change:
+          type: object
+          properties:
+            requested_by: { type: string }
+            approved_by: { type: string }
+            summary: { type: string }
+    Violation:
+      type: object
+      required: [rule, field, message]
+      properties:
+        rule: { type: string }
+        field: { type: string }
+        message: { type: string }
+    Reduction:
+      type: object
+      required: [rule, detail]
+      properties:
+        rule: { type: string }
+        detail: { type: string }
+    PolicyInfo:
+      type: object
+      required: [version, seq, body, created_at, hosts_total, hosts_applied]
+      properties:
+        version: { type: integer, format: int64 }
+        seq: { type: integer, format: int64 }
+        body: { $ref: '#/components/schemas/Policy' }
+        created_at: { type: string, format: date-time }
+        created_by: { type: string, nullable: true }
+        reductions: { type: array, items: { $ref: '#/components/schemas/Reduction' } }
+        hosts_total: { type: integer }
+        hosts_applied: { type: integer }
+    SignedEnvelope:
+      type: object
+      required: [payload, sigs]
+      properties:
+        payload: { type: string, description: base64 del JSON de EnvelopePayload }
+        sigs:
+          type: array
+          items:
+            type: object
+            required: [kid, sig]
+            properties:
+              kid: { type: string }
+              sig: { type: string }
+    EnvelopePayload:
+      type: object
+      required: [kind, tenant_id, target, seq, issued_at, expires_at, body]
+      properties:
+        kind: { type: string, enum: [policy, command, killswitch, intel] }
+        tenant_id: { type: string }
+        target: { type: string }
+        seq: { type: integer, format: int64 }
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        body: {}
+
+    # ── Hosts, incidentes, alertas ─────────────────────────────────
+    Host:
+      type: object
+      required: [id, hostname, os_version, agent_version, protected, mode, isolation_state, online,
+                 score, level, max_score_24h, policy_version_applied, policy_version_current,
+                 enrolled_at, skipped_canary_locations, sensors]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        os_version: { type: string }
+        agent_version: { type: string }
+        protected: { type: boolean }
+        mode: { $ref: '#/components/schemas/Mode' }
+        isolation_state: { type: string }
+        last_seen_at: { type: string, format: date-time, nullable: true }
+        online: { type: boolean }
+        score: { type: integer }
+        level: { $ref: '#/components/schemas/Level' }
+        max_score_24h: { type: integer }
+        policy_version_applied: { type: integer, format: int64 }
+        policy_version_current: { type: integer, format: int64 }
+        enrolled_at: { type: string, format: date-time }
+        skipped_canary_locations: { type: array, items: { type: string } }
+        sensors: { type: object, additionalProperties: { type: string } }
+    SignalRecord:
+      allOf:
+        - $ref: '#/components/schemas/Signal'
+        - type: object
+          required: [host_id]
+          properties: { host_id: { type: string, format: uuid } }
+    DecisionRecord:
+      allOf:
+        - $ref: '#/components/schemas/Decision'
+        - type: object
+          required: [host_id]
+          properties: { host_id: { type: string, format: uuid } }
+    Timeline:
+      type: object
+      required: [signals, decisions]
+      properties:
+        signals: { type: array, items: { $ref: '#/components/schemas/SignalRecord' } }
+        decisions: { type: array, items: { $ref: '#/components/schemas/DecisionRecord' } }
+    IncidentStatus:
+      type: string
+      enum: [open, awaiting_approval, contained, resolved, false_positive]
+    Incident:
+      type: object
+      required: [id, host_id, hostname, status, level, max_score, title, opened_at, updated_at, shadow, would_have]
+      properties:
+        id: { type: string, format: uuid }
+        host_id: { type: string, format: uuid }
+        hostname: { type: string }
+        status: { $ref: '#/components/schemas/IncidentStatus' }
+        level: { $ref: '#/components/schemas/Level' }
+        max_score: { type: integer }
+        title: { type: string }
+        opened_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time, nullable: true }
+        shadow: { type: boolean }
+        would_have: { type: array, items: { $ref: '#/components/schemas/Action' } }
+    IncidentEvent:
+      type: object
+      required: [id, ts, kind, message]
+      properties:
+        id: { type: string, format: uuid }
+        ts: { type: string, format: date-time }
+        kind: { type: string, enum: [created, level_changed, decision, status_changed, comment, heartbeat_lost] }
+        actor: { type: string, nullable: true }
+        message: { type: string }
+        data: {}
+    IncidentDetail:
+      type: object
+      required: [incident, events, decisions, signals]
+      properties:
+        incident: { $ref: '#/components/schemas/Incident' }
+        events: { type: array, items: { $ref: '#/components/schemas/IncidentEvent' } }
+        decisions: { type: array, items: { $ref: '#/components/schemas/DecisionRecord' } }
+        signals: { type: array, items: { $ref: '#/components/schemas/SignalRecord' } }
+    Alert:
+      type: object
+      required: [id, ts, kind, message, acknowledged]
+      properties:
+        id: { type: string, format: uuid }
+        ts: { type: string, format: date-time }
+        host_id: { type: string, format: uuid, nullable: true }
+        hostname: { type: string, nullable: true }
+        kind: { type: string, enum: [policy_rejected_guardrail, policy_rejected_signature, tamper, heartbeat_lost] }
+        message: { type: string }
+        acknowledged: { type: boolean }
+    EnrollmentToken:
+      type: object
+      required: [id, label, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        used_at: { type: string, format: date-time, nullable: true }
+        used_by_host: { type: string, nullable: true }
+        created_by: { type: string, nullable: true }
+    AuditRecord:
+      type: object
+      required: [id, ts, action, hash, prev_hash]
+      properties:
+        id: { type: integer, format: int64 }
+        ts: { type: string, format: date-time }
+        actor: { type: string, nullable: true }
+        action: { type: string }
+        target: { type: string, nullable: true }
+        detail: {}
+        ip: { type: string, nullable: true }
+        hash: { type: string }
+        prev_hash: { type: string }
+    Tenant:
+      type: object
+      required: [id, name, mode, auto_response_enabled, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        mode: { $ref: '#/components/schemas/Mode' }
+        auto_response_enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Dashboard:
+      type: object
+      required: [hosts_total, hosts_online, hosts_by_level, incidents_open, alerts_open, policy_version]
+      properties:
+        hosts_total: { type: integer }
+        hosts_online: { type: integer }
+        hosts_by_level:
+          type: object
+          description: Claves none, medium, high y critical (siempre las cuatro)
+          additionalProperties: { type: integer }
+        incidents_open: { type: integer }
+        alerts_open: { type: integer }
+        policy_version: { type: integer, format: int64 }
+
+    # ── Enrolamiento y canal del agente ────────────────────────────
+    EnrollRequest:
+      type: object
+      required: [token, csr_pem, hostname, os_version, agent_version, machine_id]
+      properties:
+        token: { type: string }
+        csr_pem: { type: string }
+        hostname: { type: string }
+        os_version: { type: string }
+        agent_version: { type: string }
+        machine_id: { type: string }
+    EnrollResponse:
+      type: object
+      required: [agent_id, tenant_id, cert_pem, ca_chain_pem, agents_url, server_ips, tenant_keys, policy, breakglass_secret, heartbeat_seconds]
+      properties:
+        agent_id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid }
+        cert_pem: { type: string }
+        ca_chain_pem: { type: string }
+        agents_url: { type: string }
+        server_ips: { type: array, items: { type: string } }
+        tenant_keys:
+          type: array
+          items:
+            type: object
+            required: [kid, public_key]
+            properties:
+              kid: { type: string }
+              public_key: { type: string }
+        policy: { $ref: '#/components/schemas/SignedEnvelope' }
+        breakglass_secret: { type: string }
+        heartbeat_seconds: { type: integer }
+    HeartbeatRequest:
+      type: object
+      required: [agent_version, hostname, os_version, policy_version_applied, policy_seq_applied,
+                 killswitch_epoch_applied, mode_effective, isolation_state, score, level, max_score_24h,
+                 sensors, skipped_canary_locations, outbox_pending]
+      properties:
+        agent_version: { type: string }
+        hostname: { type: string }
+        os_version: { type: string }
+        policy_version_applied: { type: integer, format: int64 }
+        policy_seq_applied: { type: integer, format: int64 }
+        killswitch_epoch_applied: { type: integer, format: int64 }
+        mode_effective: { $ref: '#/components/schemas/Mode' }
+        isolation_state: { type: string }
+        score: { type: integer }
+        level: { $ref: '#/components/schemas/Level' }
+        max_score_24h: { type: integer }
+        sensors: { type: object, additionalProperties: { type: string } }
+        skipped_canary_locations: { type: array, items: { type: string } }
+        outbox_pending: { type: integer }
+    HeartbeatResponse:
+      type: object
+      required: [server_time, policy_version, policy_seq, killswitch_epoch, pending_cmds, server_ips, heartbeat_seconds]
+      properties:
+        server_time: { type: string, format: date-time }
+        policy_version: { type: integer, format: int64 }
+        policy_seq: { type: integer, format: int64 }
+        killswitch_epoch: { type: integer, format: int64 }
+        pending_cmds: { type: integer }
+        server_ips: { type: array, items: { type: string } }
+        heartbeat_seconds: { type: integer }
+
+security:
+  - session: []
+
+paths:
+  /healthz:
+    get:
+      tags: [admin]
+      security: []
+      summary: Salud del servicio (incluye la base)
+      responses:
+        '200':
+          description: Sano
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checks]
+                properties:
+                  status: { type: string, enum: [ok, degraded] }
+                  checks: { type: object, additionalProperties: { type: string } }
+        '503': { $ref: '#/components/responses/Error' }
+
+  # ── Auth ──────────────────────────────────────────────────────────
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: Primer paso. Fija la cookie de pre-autenticación (5 min)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LoginResponse' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '423': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /auth/totp:
+    post:
+      tags: [auth]
+      security: []
+      summary: Segundo paso con TOTP. Crea la sesión
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TOTPCodeBody' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '423': { $ref: '#/components/responses/Error' }
+  /auth/totp/enroll:
+    get:
+      tags: [auth]
+      security: []
+      summary: Inicia el enrolamiento TOTP (requiere pre-autenticación)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TOTPEnrollStart' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [auth]
+      security: []
+      summary: Confirma el enrolamiento TOTP y crea la sesión
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TOTPCodeBody' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/me:
+    get:
+      tags: [auth]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/logout:
+    post:
+      tags: [auth]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }]
+      responses:
+        '204': { description: Sesión cerrada }
+
+  # ── Dashboard, hosts ──────────────────────────────────────────────
+  /dashboard:
+    get:
+      tags: [hosts]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Dashboard' } } } }
+  /hosts:
+    get:
+      tags: [hosts]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hosts]
+                properties: { hosts: { type: array, items: { $ref: '#/components/schemas/Host' } } }
+  /hosts/{id}:
+    parameters: [{ $ref: '#/components/parameters/ID' }]
+    get:
+      tags: [hosts]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Host' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [hosts]
+      summary: Marca o desmarca `protegido` (owner, TOTP). Publica una versión nueva de la política
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [protected]
+              properties: { protected: { type: boolean } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Host' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+  /hosts/{id}/timeline:
+    parameters:
+      - { $ref: '#/components/parameters/ID' }
+      - { name: hours, in: query, schema: { type: integer, default: 24, maximum: 720 } }
+    get:
+      tags: [hosts]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Timeline' } } } }
+
+  # ── Incidentes y alertas ──────────────────────────────────────────
+  /incidents:
+    get:
+      tags: [incidents]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/IncidentStatus' } }
+        - { name: host_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incidents]
+                properties: { incidents: { type: array, items: { $ref: '#/components/schemas/Incident' } } }
+  /incidents/{id}:
+    parameters: [{ $ref: '#/components/parameters/ID' }]
+    get:
+      tags: [incidents]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/IncidentDetail' } } } }
+  /incidents/{id}/status:
+    parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }]
+    post:
+      tags: [incidents]
+      summary: Cambia el estado (analyst o superior). En E1 solo open, resolved y false_positive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [open, resolved, false_positive] }
+                note: { type: string }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } } }
+  /incidents/{id}/comments:
+    parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }]
+    post:
+      tags: [incidents]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties: { text: { type: string, maxLength: 4000 } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/IncidentEvent' } } } }
+  /alerts:
+    get:
+      tags: [incidents]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties: { alerts: { type: array, items: { $ref: '#/components/schemas/Alert' } } }
+  /alerts/{id}/ack:
+    parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }]
+    post:
+      tags: [incidents]
+      responses:
+        '204': { description: OK }
+
+  # ── Política y allowlist ──────────────────────────────────────────
+  /policy:
+    get:
+      tags: [policy]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PolicyInfo' } } } }
+    put:
+      tags: [policy]
+      summary: Publica una versión nueva (owner, TOTP). E1 rechaza enforce y auto_enabled. `body.version` se ignora; el servidor asigna N+1
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties: { body: { $ref: '#/components/schemas/Policy' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PolicyInfo' } } } }
+        '422': { description: 'Violaciones de policyguard (details = lista de Violation)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+  /allowlist:
+    get:
+      tags: [policy]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties: { entries: { type: array, items: { $ref: '#/components/schemas/AllowlistEntry' } } }
+    post:
+      tags: [policy]
+      summary: Alta de allowlist (owner, TOTP). Publica una versión nueva de la política. El `id` del body se ignora; lo asigna el servidor
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AllowlistEntry' } } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AllowlistEntry' } } } }
+        '422': { $ref: '#/components/responses/Error' }
+  /allowlist/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+    delete:
+      tags: [policy]
+      responses:
+        '204': { description: OK }
+
+  # ── Enrolamiento (tokens) ─────────────────────────────────────────
+  /enrollment-tokens:
+    get:
+      tags: [admin]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                properties: { tokens: { type: array, items: { $ref: '#/components/schemas/EnrollmentToken' } } }
+    post:
+      tags: [admin]
+      summary: Genera N tokens de un solo uso (owner, TOTP). Los valores se muestran UNA vez
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [count, ttl_hours]
+              properties:
+                count: { type: integer, minimum: 1, maximum: 500 }
+                ttl_hours: { type: integer, minimum: 1, maximum: 72 }
+                label: { type: string }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens, csv]
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, token, expires_at]
+                      properties:
+                        id: { type: string, format: uuid }
+                        token: { type: string }
+                        expires_at: { type: string, format: date-time }
+                  csv: { type: string }
+
+  # ── Usuarios, auditoría, tenants ──────────────────────────────────
+  /users:
+    get:
+      tags: [admin]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties: { users: { type: array, items: { $ref: '#/components/schemas/User' } } }
+    post:
+      tags: [admin]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateUserRequest' } } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+  /users/{id}:
+    parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+    patch:
+      tags: [admin]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+  /users/{id}/unlock:
+    parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }]
+    post:
+      tags: [admin]
+      responses:
+        '204': { description: OK }
+  /users/{id}/reset-totp:
+    parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+    post:
+      tags: [admin]
+      responses:
+        '204': { description: OK }
+  /audit:
+    get:
+      tags: [admin]
+      parameters: [{ name: limit, in: query, schema: { type: integer, default: 200, maximum: 1000 } }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries, chain_ok]
+                properties:
+                  entries: { type: array, items: { $ref: '#/components/schemas/AuditRecord' } }
+                  chain_ok: { type: boolean }
+  /admin/tenants:
+    get:
+      tags: [admin]
+      summary: Solo platform_admin
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants]
+                properties: { tenants: { type: array, items: { $ref: '#/components/schemas/Tenant' } } }
+    post:
+      tags: [admin]
+      summary: Alta de tenant con su primer owner (platform_admin, TOTP)
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/TOTPCode' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, owner_email, owner_password]
+              properties:
+                name: { type: string }
+                owner_email: { type: string }
+                owner_password: { type: string, minLength: 12 }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Tenant' } } } }
+
+  # ── Agente ────────────────────────────────────────────────────────
+  /agent/enroll:
+    post:
+      tags: [agent]
+      security: []
+      summary: Enrolamiento con token de un solo uso (en app.<dominio>/api/v1)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EnrollRequest' } } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EnrollResponse' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /v1/agent/heartbeat:
+    post:
+      tags: [agent]
+      security: [{ agentMTLS: [] }]
+      summary: Heartbeat (en agents.<dominio>, mTLS)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/HeartbeatRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HeartbeatResponse' } } } }
+  /v1/agent/events:
+    post:
+      tags: [agent]
+      security: [{ agentMTLS: [] }]
+      summary: Lote de eventos del outbox. Idempotente por id de evento
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EventBatch' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EventBatchResult' } } } }
+        '503': { description: Error transitorio, el agente conserva su cola y reintenta }
+  /v1/agent/policy:
+    get:
+      tags: [agent]
+      security: [{ agentMTLS: [] }]
+      summary: Última política firmada del tenant
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SignedEnvelope' } } } }
+  /v1/agent/commands:
+    get:
+      tags: [agent]
+      security: [{ agentMTLS: [] }]
+      summary: Comandos firmados pendientes (E2; en E1 siempre vacío)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [commands]
+                properties: { commands: { type: array, items: { $ref: '#/components/schemas/SignedEnvelope' } } }
+  /v1/agent/cert/renew:
+    post:
+      tags: [agent]
+      security: [{ agentMTLS: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csr_pem]
+              properties: { csr_pem: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cert_pem, ca_chain_pem]
+                properties:
+                  cert_pem: { type: string }
+                  ca_chain_pem: { type: string }

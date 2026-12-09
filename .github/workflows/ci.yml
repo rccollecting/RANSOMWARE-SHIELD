@@ -1,0 +1,135 @@
+# CI de Ransomware Shield (design §14 y §18.7).
+# Toda acción va fijada por SHA completo (lo verifica el job pin-check).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # gitleaks sobre el historial completo, una vez por semana
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.x"
+  NODE_VERSION: "26"
+  GOVULNCHECK_VERSION: v1.10.0
+  GOSEC_VERSION: v2.30.0
+  GITLEAKS_VERSION: v8.30.1
+
+jobs:
+  pin-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/check-pinned-actions.sh .github/workflows
+      - run: bash scripts/test-check-pinned-actions.sh
+
+  go-linux:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: shield_owner
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: shield
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U shield_owner -d shield"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+      - name: Contratos y policyguard
+        run: |
+          (cd contracts/gen/go && go vet ./... && go test ./...)
+          (cd contracts/policyguard && go vet ./... && go test ./... && go test -run='^$' -fuzz=FuzzValidate -fuzztime=30s .)
+      - name: Servidor (unit)
+        run: cd server && go vet ./... && go test ./...
+      - name: Servidor (integración con Postgres real)
+        env:
+          SHIELD_TEST_DB_URL: postgres://shield_owner:ci-only-password@localhost:5432/shield?sslmode=disable
+        run: cd server && go test -tags=integration ./...
+      - name: Dominio y app del agente (sin Windows)
+        run: cd agent && go test ./internal/domain/... ./internal/app/...
+      - name: ransim aislado del producto
+        run: |
+          for m in agent server; do
+            if (cd $m && GOOS=windows go list -deps ./... | grep -q 'tools/ransim'); then
+              echo "::error::$m depende de tools/ransim"; exit 1
+            fi
+          done
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}
+          for m in contracts/gen/go contracts/policyguard server; do (cd $m && govulncheck ./...); done
+          (cd agent && GOOS=windows govulncheck ./...)
+      - name: gosec (hallazgos altos)
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}
+          for m in contracts/policyguard server; do (cd $m && gosec -severity high -confidence medium ./...); done
+          (cd agent && GOOS=windows gosec -severity high -confidence medium ./...)
+
+  agent-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+      - name: Build y tests del agente
+        shell: pwsh
+        run: |
+          cd agent
+          go vet ./...
+          go build ./cmd/...
+          go test ./...
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tipos generados al día con el OpenAPI
+        run: |
+          pnpm gen:ts
+          git diff --exit-code -- contracts/gen/ts || (echo "::error::contracts/gen/ts difiere del OpenAPI: corré pnpm gen:ts"; exit 1)
+      - run: pnpm -r typecheck
+      - run: pnpm --filter web test
+      - run: pnpm --filter web build
+      - name: pnpm audit (altas y críticas)
+        run: pnpm audit --audit-level high
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: go install github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}
+      - name: Diff del PR
+        if: github.event_name == 'pull_request'
+        run: gitleaks git --redact --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: Historial completo
+        if: github.event_name != 'pull_request'
+        run: gitleaks git --redact

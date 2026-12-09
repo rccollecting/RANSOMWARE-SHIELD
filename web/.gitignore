@@ -1,0 +1,5 @@
+.next/
+out/
+*.tsbuildinfo
+# Lo regenera Next en cada dev/build (cambia entre los dos).
+next-env.d.ts

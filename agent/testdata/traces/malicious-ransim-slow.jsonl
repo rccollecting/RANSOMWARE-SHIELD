@@ -1,0 +1,9 @@
+{"meta":{"name":"ransim-slow","expect":"malicious","description":"Variante lenta (ransim --slow): borra shadow copies por WMI (solo se ve la caída del conteo), cifra a ritmo bajo pero sostenido y renombra en tandas. Ninguna señal sola alcanza; la acumulación sostenida sí."}}
+{"at":"0s","type":"shadow_copy_count_drop","detail":{"before":"5","after":"0","volume":"C:"}}
+{"at":"20s","type":"mass_file_modification","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\Contratos\\c-001.docx","detail":{"files":"210","window":"10s"}}
+{"at":"30s","type":"extension_change_burst","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\Contratos\\c-001.docx.crypt","detail":{"new_ext":".crypt","files":"150","window":"10s"}}
+{"at":"50s","type":"mass_file_modification","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\Contratos\\c-140.docx","detail":{"files":"230","window":"10s"}}
+{"at":"80s","type":"mass_file_modification","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\Legajos\\l-020.pdf","detail":{"files":"200","window":"10s"}}
+{"at":"90s","type":"extension_change_burst","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\Legajos\\l-020.pdf.crypt","detail":{"new_ext":".crypt","files":"170","window":"10s"}}
+{"at":"100s","type":"ransom_note_created","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\README_DECRYPT.html","detail":{"dirs":"6"}}
+{"at":"110s","type":"mass_file_modification","pid":6060,"image":"C:\\Users\\Public\\Libraries\\updater.exe","path":"C:\\Users\\contador\\Documents\\Legajos\\l-180.pdf","detail":{"files":"220","window":"10s"}}

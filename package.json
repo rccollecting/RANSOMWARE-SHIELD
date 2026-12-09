@@ -1,0 +1,11 @@
+{
+  "name": "ransomware-shield",
+  "private": true,
+  "packageManager": "pnpm@12.28.0",
+  "scripts": {
+    "gen:ts": "pnpm --filter @shield/contracts gen",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

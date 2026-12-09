@@ -1,0 +1,175 @@
+# Plano de control de Ransomware Shield (Linux + docker compose).
+# Guía: docs/install.md. Secretos: deploy/secrets/README.md.
+#
+#   cd deploy && cp .env.example .env   # completar
+#   docker compose up -d
+#
+# Postgres solo vive en la red interna. Caddy es lo único expuesto (80/443).
+
+name: ransomware-shield
+
+x-shieldd-env: &shieldd-env
+  SHIELD_ENV: ${SHIELD_ENV:-production}
+  SHIELD_DB_HOST: postgres
+  SHIELD_DB_PORT: "5432"
+  SHIELD_DB_NAME: ${SHIELD_DB_NAME:-shield}
+  SHIELD_DB_OWNER_USER: ${SHIELD_DB_OWNER_USER:-shield_owner}
+  SHIELD_DB_SSLMODE: disable
+  POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+  SHIELD_DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+  SHIELD_MASTER_KEY_FILE: /run/secrets/master_key
+  SHIELD_SECRETS_DIR: /run/secrets
+  SHIELD_APP_DOMAIN: ${SHIELD_APP_DOMAIN:?falta SHIELD_APP_DOMAIN en deploy/.env}
+  SHIELD_AGENTS_DOMAIN: ${SHIELD_AGENTS_DOMAIN:?falta SHIELD_AGENTS_DOMAIN en deploy/.env}
+  SHIELD_PUBLIC_IPS: ${SHIELD_PUBLIC_IPS:?falta SHIELD_PUBLIC_IPS en deploy/.env}
+  SHIELD_HEARTBEAT_SECONDS: ${SHIELD_HEARTBEAT_SECONDS:-15}
+  SHIELD_API_LISTEN: ":8080"
+  SHIELD_AGENT_LISTEN: ":8081"
+  # Caddy termina el mTLS de los agentes y reenvía el certificado. shieldd
+  # solo acepta ese header desde la IP fija de Caddy en la red interna.
+  SHIELD_AGENT_AUTH_MODE: proxy-header
+  SHIELD_TRUSTED_PROXY_CIDRS: 172.30.10.10/32
+  FEED_ENABLED: ${FEED_ENABLED:-false}
+  LLM_ENABLED: ${LLM_ENABLED:-false}
+
+x-shieldd-secrets: &shieldd-secrets
+  - postgres_password
+  - db_app_password
+  - master_key
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SHIELD_DB_OWNER_USER:-shield_owner}
+      POSTGRES_DB: ${SHIELD_DB_NAME:-shield}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+    secrets: [postgres_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ransomware-shield/shieldd:local
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    command: ["migrate"]
+    environment: *shieldd-env
+    secrets: *shieldd-secrets
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: ransomware-shield/shieldd:local
+    command: ["api"]
+    restart: unless-stopped
+    environment: *shieldd-env
+    secrets: *shieldd-secrets
+    networks: [backend]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/shieldd", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    image: ransomware-shield/shieldd:local
+    command: ["worker"]
+    restart: unless-stopped
+    environment: *shieldd-env
+    secrets: *shieldd-secrets
+    networks: [backend]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  caddy:
+    image: ransomware-shield/caddy:local
+    build:
+      context: ..
+      dockerfile: deploy/caddy/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SHIELD_APP_DOMAIN: ${SHIELD_APP_DOMAIN:?falta SHIELD_APP_DOMAIN en deploy/.env}
+      SHIELD_AGENTS_DOMAIN: ${SHIELD_AGENTS_DOMAIN:?falta SHIELD_AGENTS_DOMAIN en deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?falta ACME_EMAIL en deploy/.env}
+      SHIELD_TLS_ISSUER: ${SHIELD_TLS_ISSUER:-acme}
+      SHIELD_ADMIN_ALLOWED_CIDRS: ${SHIELD_ADMIN_ALLOWED_CIDRS:-0.0.0.0/0 ::/0}
+      SHIELD_API_UPSTREAM: api:8080
+      SHIELD_AGENT_UPSTREAM: api:8081
+      SHIELD_WEB_ROOT: /srv/web
+      SHIELD_AGENTS_CA_FILE: /run/secrets/agents_ca.pem
+    secrets:
+      - source: agents_ca
+        target: agents_ca.pem
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      backend:
+        ipv4_address: 172.30.10.10
+      edge: {}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  pg-backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${SHIELD_DB_NAME:-shield}
+      PGUSER: ${SHIELD_DB_OWNER_USER:-shield_owner}
+      PGPASSWORD_FILE: /run/secrets/postgres_password
+      BACKUP_TIME: ${BACKUP_TIME:-03:15}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    secrets: [postgres_password]
+    volumes:
+      - ./backup:/backup:ro
+      - pgbackups:/backups
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+networks:
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  edge: {}
+
+volumes:
+  pgdata:
+  pgbackups:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  db_app_password:
+    file: ./secrets/db_app_password
+  master_key:
+    file: ./secrets/master_key
+  agents_ca:
+    file: ./secrets/agents_ca.pem

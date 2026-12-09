@@ -8,8 +8,16 @@
 *.pfx
 *.crt
 *.jks
-secrets/
+**/secrets/*
+!deploy/secrets/README.md
 credentials*.json
+# Seeds y credenciales de NATS, clave APNs y cuenta de servicio de FCM
+*.nk
+*.creds
+*.p8
+*service-account*.json
+# Clave raíz exportada por `shieldd pki init` (va a un medio externo)
+offline-root/
 
 # ── Datos sensibles de seguridad (NUNCA al repo) ───────────────
 # Capturas de red: contienen tráfico real de clientes
