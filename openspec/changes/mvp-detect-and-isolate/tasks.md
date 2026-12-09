@@ -460,27 +460,27 @@ Tests: matcher en Linux; integración con tag.
 ### PR 1.26 Sonda de copias de sombra y eventos SCM (~300 líneas, depende de: 1.6)
 Meta: `shadow_copy_count_drop` y `backup_service_stopped`.
 Specs: `endpoint-detection` "Señales de sabotaje".
-- [ ] 1.26.1 Test primero (fake): conteo 5 a 0 da señal; servicio de backup en la lista permitida detenido por mantenimiento allowlisted no da señal
-- [ ] 1.26.2 Crear `adapters/windows/vss/` (WMI `Win32_ShadowCopy` cada 30 s)
-- [ ] 1.26.3 Crear `adapters/windows/svc/events.go` (SCM 7036/7040/7045 [NV] sobre lista configurable de servicios)
+- [x] 1.26.1 Test primero (fake): conteo 5 a 0 da señal; servicio de backup en la lista permitida detenido por mantenimiento allowlisted no da señal
+- [x] 1.26.2 Crear `adapters/windows/vss/` (WMI `Win32_ShadowCopy` cada 30 s)
+- [x] 1.26.3 Crear `adapters/windows/svc/events.go` (SCM 7036/7040/7045 [NV] sobre lista configurable de servicios)
 Tests: lógica en Linux; integración Windows con tag.
 
 ### PR 1.27 Defender como señal (~280 líneas, depende de: 1.6)
 Meta: `EvtSubscribe` a Defender Operational.
 Specs: `endpoint-detection` "Defender como señal" ("detecta una amenaza", "Host sin Defender").
-- [ ] 1.27.1 Test primero: XML de eventos 1116/1117, 1123/1124, 5001, 5007 a `defender_detection`, `defender_cfa_block`, `defender_tamper`
-- [ ] 1.27.2 Crear `adapters/windows/evtlog/defender.go` con `EvtSubscribe`
-- [ ] 1.27.3 Si el canal no existe, reportar "Defender no disponible" y seguir
-- [ ] 1.27.4 Test de integración: host sin Defender (o canal deshabilitado) no frena el arranque
+- [x] 1.27.1 Test primero: XML de eventos 1116/1117, 1123/1124, 5001, 5007 a `defender_detection`, `defender_cfa_block`, `defender_tamper`
+- [x] 1.27.2 Crear `adapters/windows/evtlog/defender.go` con `EvtSubscribe`
+- [x] 1.27.3 Si el canal no existe, reportar "Defender no disponible" y seguir
+- [x] 1.27.4 Test de integración: host sin Defender (o canal deshabilitado) no frena el arranque
 Tests: parser en Linux con XML de muestra.
 
 ### PR 1.28 Enriquecedor: hash y firmante (~330 líneas, depende de: 1.6, 1.22)
 Meta: PID a imagen, SHA-256, Authenticode, caché y timeout.
 Specs: `risk-scoring` Allowlist (hash o ruta firmada); `endpoint-detection` "Proceso allowlisted toca un canario".
-- [ ] 1.28.1 Test primero: caché por FileId + fecha; timeout de 300 ms deja "no permitido"
-- [ ] 1.28.2 Crear `agent/internal/app/enrich.go` (caché y política de timeout, puro)
-- [ ] 1.28.3 Crear `adapters/windows/proc/hash.go` y `signer.go` (`WinVerifyTrust`), salteando archivos > 100 MB para el hash de intel
-- [ ] 1.28.4 Enriquecer también los procesos ya vivos al iniciar el agente
+- [x] 1.28.1 Test primero: caché por FileId + fecha; timeout de 300 ms deja "no permitido"
+- [x] 1.28.2 Crear `agent/internal/app/enrich.go` (caché y política de timeout, puro)
+- [x] 1.28.3 Crear `adapters/windows/proc/hash.go` y `signer.go` (`WinVerifyTrust`), salteando archivos > 100 MB para el hash de intel
+- [x] 1.28.4 Enriquecer también los procesos ya vivos al iniciar el agente
 Tests: caché y timeout en Linux; `WinVerifyTrust` en integración Windows.
 
 ## 5. Agente instalable y canal (une pistas A, B y D)
