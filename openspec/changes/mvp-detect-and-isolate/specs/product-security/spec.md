@@ -2,9 +2,9 @@
 
 ## ADDED Requirements
 
-### Requirement: Cuatro ojos para cambios que reducen protección [E1]
+### Requirement: Cuatro ojos para cambios que reducen protección [E2]
 
-Un cambio de política que reduce protección (alta de allowlist, subir umbrales, bajar pesos o topes, acortar el decaimiento, quitar ubicaciones de canarios, pasar a sombra o apagar el auto-aislamiento, marcar un host `protegido`, agregar `mgmt_ips`) MUST quedar pendiente y sin firmar hasta que lo apruebe un SEGUNDO usuario del mismo tenant, distinto del solicitante, con rol approver u owner y re-autenticación TOTP. La aprobación MUST atarse a la versión base y al diff exactos, MUST usarse una sola vez y MUST vencer a las 24 h. Un cambio que solo aumenta protección MUST requerir una sola persona con TOTP.
+Este control entra con la capacidad de respuesta que protege: en E1 (solo sombra) rige "Cambios de política con una persona en sombra". Un cambio de política que reduce protección (alta de allowlist, subir umbrales, bajar pesos o topes, acortar el decaimiento, quitar ubicaciones de canarios, pasar a sombra o apagar el auto-aislamiento, marcar un host `protegido`, agregar `mgmt_ips`) MUST quedar pendiente y sin firmar hasta que lo apruebe un SEGUNDO usuario del mismo tenant, distinto del solicitante, con rol approver u owner y re-autenticación TOTP. La aprobación MUST atarse a la versión base y al diff exactos, MUST usarse una sola vez y MUST vencer a las 24 h. Un cambio que solo aumenta protección MUST requerir una sola persona con TOTP.
 
 #### Scenario: Allowlist aprobada por un segundo usuario
 
@@ -54,6 +54,28 @@ Un cambio de política que reduce protección (alta de allowlist, subir umbrales
 - WHEN ese owner pide un cambio que reduce protección
 - THEN el pedido no puede aprobarse y la consola indica que falta un segundo usuario elegible
 
+### Requirement: Cambios de política con una persona en sombra [E1]
+
+Mientras el agente solo observe (E1), los cambios de política, incluidos allowlist y `protegido`, MUST poder hacerlos UNA persona con rol owner (o analyst desde un falso positivo, para la allowlist), con re-autenticación TOTP, y MUST quedar auditados con el actor. El servidor MUST NOT permitir `auto_response_enabled` en E1, y en E2 MUST exigir los cuatro ojos activos antes de permitirlo en cualquier tenant.
+
+#### Scenario: Allowlist en sombra
+
+- GIVEN un owner con TOTP vigente en un tenant en modo sombra
+- WHEN agrega una entrada de allowlist por SHA-256
+- THEN se firma la versión nueva sin segundo aprobador y se audita al actor
+
+#### Scenario: Sin TOTP vigente
+
+- GIVEN un owner sin re-autenticación TOTP reciente
+- WHEN intenta cambiar la política
+- THEN no cambia nada
+
+#### Scenario: Auto-respuesta sin cuatro ojos
+
+- GIVEN el servidor con los cuatro ojos sin activar
+- WHEN un owner intenta activar `auto_response_enabled`
+- THEN se rechaza
+
 ### Requirement: Acciones de emergencia con una sola persona [E2]
 
 El kill switch (global, por tenant o por host) y la liberación de un host aislado MUST poder ejecutarlos una sola persona con el rol requerido y re-autenticación TOTP, sin segundo aprobador. Cada uso MUST auditarse y MUST disparar el aviso fuera de banda.
@@ -72,7 +94,7 @@ El kill switch (global, por tenant o por host) y la liberación de un host aisla
 
 ### Requirement: Guardrails del agente [E1]
 
-El agente MUST validar toda política firmada contra límites embebidos en su binario, que el servidor no puede cambiar, también al cargarla de su caché. MUST rechazarla entera, conservar la vigente, registrarlo en su auditoría local y reportarlo si la política: apaga la detección por canarios o la deja sin ubicaciones; contiene ítems de allowlist sin SHA-256 ni firmante verificado (en particular rutas en ubicaciones escribibles por el usuario como `%TEMP%`, `%APPDATA%`, `Downloads` o el perfil); usa firmante o hash comodín; fija umbrales, topes o decaimiento fuera de rango seguro; o amplía `mgmt_ips` o `server_ips` más allá del límite. Cada política aceptada que reduce protección MUST quedar en la auditoría local y MUST reportarse al servidor. Estos controles MUST valer aunque el servidor esté comprometido.
+El agente MUST validar toda política firmada contra límites embebidos en su binario, que el servidor no puede cambiar, también al cargarla de su caché. En E1 aplican los límites numéricos, de canarios y de allowlist; las reglas de `mgmt_ips` y `server_ips` y el registro de reducciones aceptadas entran en E2, con el aislamiento que protegen. MUST rechazarla entera, conservar la vigente, registrarlo en su auditoría local y reportarlo si la política: apaga la detección por canarios o la deja sin ubicaciones; contiene ítems de allowlist sin SHA-256 ni firmante verificado (en particular rutas en ubicaciones escribibles por el usuario como `%TEMP%`, `%APPDATA%`, `Downloads` o el perfil); usa firmante o hash comodín; fija umbrales, topes o decaimiento fuera de rango seguro; o amplía `mgmt_ips` o `server_ips` más allá del límite. Cada política aceptada que reduce protección MUST quedar en la auditoría local y MUST reportarse al servidor. Estos controles MUST valer aunque el servidor esté comprometido.
 
 #### Scenario: Servidor comprometido allowlistea `%TEMP%\x.exe`
 
@@ -98,13 +120,13 @@ El agente MUST validar toda política firmada contra límites embebidos en su bi
 - WHEN el agente la valida
 - THEN la rechaza porque una sola señal no canario no puede alcanzar Critical
 
-#### Scenario: Hueco en el aislamiento
+#### Scenario: Hueco en el aislamiento [E2]
 
 - GIVEN una política firmada con `mgmt_ips` igual a `0.0.0.0/0`
 - WHEN el agente la valida
 - THEN la rechaza
 
-#### Scenario: Reducción aceptada
+#### Scenario: Reducción aceptada [E2]
 
 - GIVEN una política aprobada por cuatro ojos con una entrada nueva de allowlist por SHA-256
 - WHEN el agente la aplica
@@ -278,7 +300,7 @@ Desde el primer PR, el CI MUST correr `govulncheck`, `gosec`, `gitleaks` (CLI) y
 
 ### Requirement: Divulgación y respuesta a compromiso de plataforma [E1]
 
-El repo MUST tener `SECURITY.md` con la política de divulgación. MUST existir `docs/runbooks/platform-compromise.md` con rotación de claves de tenant, rotación de CA, re-enrolamiento y uso del kill switch, y MUST ensayarse en laboratorio antes del primer cliente pago.
+El repo MUST tener `SECURITY.md` con la política de divulgación. MUST existir `docs/runbooks/platform-compromise.md` con rotación de claves de tenant, rotación de CA, re-enrolamiento y uso del kill switch, y MUST ensayarse en laboratorio antes del primer cliente pago. El documento entra en E1; el código de rotación y el ensayo completo, en E2.
 
 #### Scenario: Simulacro de clave de tenant filtrada
 

@@ -28,6 +28,22 @@ High MUST ser 70 a 89 y Critical MUST ser 90 a 100. Los umbrales inferiores SHOU
 - WHEN una señal lo lleva a 92
 - THEN el host pasa de High a Critical y se registra el cambio
 
+### Requirement: Niveles nombrados [E1]
+
+El score MUST mapearse a niveles nombrados: Low (< 40), Medium (40 a 69), High (70 a 89) y Critical (90 a 100). Medium MUST NOT disparar ninguna acción por sí mismo. Medium MUST quedar definido desde 40 como constante embebida en el agente, que la política no puede mover; High y Critical siguen configurables dentro de los límites de `product-security`. El agente MUST registrar el score máximo local de las últimas 24 h, que usa la regla "Aislamiento solo con evidencia local" de `host-isolation` [E2].
+
+#### Scenario: Score de 45
+
+- GIVEN un host cuyo score local llega a 45
+- WHEN se calcula el nivel
+- THEN el nivel es Medium, no se emite acción y el máximo local queda registrado
+
+#### Scenario: Política que sube High
+
+- GIVEN una política válida con High en 80
+- WHEN el agente la aplica
+- THEN Medium sigue siendo 40 a 69 para la regla de evidencia local, sin cambio
+
 ### Requirement: Canario fuera de allowlist es Critical [E1]
 
 Un canario tocado por un proceso fuera de la allowlist MUST llevar el score a 100.

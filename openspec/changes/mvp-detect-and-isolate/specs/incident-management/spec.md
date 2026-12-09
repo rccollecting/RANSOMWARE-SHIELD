@@ -26,13 +26,19 @@ El sistema MUST crear un incidente cuando un host llega a High o Critical. Los e
 
 ### Requirement: Etiqueta `protegido` [E1] [Supuesto S3]
 
-Un administrador MUST poder marcar un host como `protegido`. La etiqueta MUST viajar al agente por política. Un host `protegido` MUST NOT aislarse automáticamente.
+Un administrador MUST poder marcar un host como `protegido`. La etiqueta MUST viajar al agente por política. En E1 (modo sombra), la marca MUST aplicarse de inmediato tras re-autenticación TOTP de una persona y quedar auditada. En E2, marcar `protegido` reduce protección y MUST viajar al agente recién cuando el pedido de cambio sea aprobado por un segundo usuario (`product-security`, "Cuatro ojos"). Un host `protegido` MUST NOT aislarse automáticamente.
 
-#### Scenario: Marcar activo
+#### Scenario: Marcar activo [E1]
 
-- GIVEN un controlador de dominio enrolado
-- WHEN el administrador lo marca `protegido`
-- THEN el agente recibe la etiqueta y la registra en auditoría
+- GIVEN un controlador de dominio enrolado y un owner con TOTP vigente
+- WHEN el owner lo marca `protegido`
+- THEN el agente recibe la etiqueta en la política siguiente y la registra en auditoría, con el usuario que la pidió
+
+#### Scenario: Marcar activo con cuatro ojos [E2]
+
+- GIVEN un controlador de dominio enrolado y un owner con TOTP vigente
+- WHEN el owner lo marca `protegido`
+- THEN el pedido queda pendiente y el agente recibe la etiqueta solo después de que un approver distinto lo apruebe
 
 #### Scenario: Etiqueta sin servidor
 

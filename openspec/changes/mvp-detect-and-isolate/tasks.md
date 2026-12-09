@@ -1,15 +1,15 @@
 # Tasks: MVP detectar y aislar (`mvp-detect-and-isolate`)
 
-Nota de forma: el skill pide < 530 palabras, pero este cambio tiene 90 slices. Cada tarea va en 1 línea y los detalles viven en `design.md` (se cita la sección). Numeración: `PR E.N` es el slice, `E.N.k` la tarea. Las letras (`1.4b`, `2.6c`) son slices agregados al integrar `product-security` y las decisiones del CISO del 2026-12-08 (C1 a C5), para no renumerar los existentes. `depende de: 1.1` significa 1.1a y 1.1b. Los archivos de migración se citan por nombre (`*_audit_log.sql`) porque goose les asigna el número al mergear.
+Nota de forma: el skill pide < 530 palabras, pero este cambio tiene 94 slices. Cada tarea va en 1 línea y los detalles viven en `design.md` (se cita la sección). Numeración: `PR E.N` es el slice, `E.N.k` la tarea. Las letras (`1.4b`, `2.6c`) son slices agregados al integrar `product-security` y las decisiones del CISO del 2026-12-08 (C1 a C5), para no renumerar los existentes. `depende de: 1.1` significa 1.1a y 1.1b. Los archivos de migración se citan por nombre (`*_audit_log.sql`) porque goose les asigna el número al mergear.
 
 ## Review Workload Forecast
 
 | Field | Value |
 |-------|-------|
-| Estimated changed lines | 29.500 a 31.000 (E1: 19.500 a 20.700, E2: 10.000 a 10.300) |
+| Estimated changed lines | 30.500 a 32.500 (E1: 18.500 a 19.500, E2: 12.000 a 13.000) |
 | 400-line budget risk | High |
 | Chained PRs recommended | Yes |
-| Suggested split | 90 PRs de <= 400 líneas: 60 en Entrega 1 y 30 en Entrega 2 (26 slices nuevos por seguridad del producto y decisiones del CISO) |
+| Suggested split | 94 PRs de <= 400 líneas: 56 en Entrega 1 y 38 en Entrega 2 (30 slices nuevos por seguridad del producto y decisiones del CISO) |
 | Delivery strategy | auto-chain |
 | Chain strategy | stacked-to-main |
 
@@ -18,35 +18,37 @@ Chained PRs recommended: Yes
 Chain strategy: stacked-to-main
 400-line budget risk: High
 
+Principio del CISO (2026-12-08): "cada control viaja con la capacidad que protege". Entrega 1 es SOLO modo sombra: el agente observa y nunca aísla, mata ni contiene, así que las amenazas de "plataforma convertida en arma" (threat-model Top 1 y 2) se activan recién en E2. Por eso E1 queda liviana, con la línea base: CI seguro (1.1a, 1.1b), secretos por `*_FILE` y rechazo de secretos por entorno en producción (1.9b, 1.13b), TOTP para todos los roles y bloqueo (1.12b), `audit_log` (1.11b), sobre firmado con `sigs[]` y anti-replay (1.5), límites numéricos de `policyguard` aplicados por el agente (1.4b, 1.5b), lista de redes de Caddy (1.34b), `ransim` aislado (1.36, 1.36b), `SECURITY.md` y el runbook de plataforma como documento (1.35b). **En E1 los cambios de allowlist, `protegido` y demás políticas los hace UNA persona con TOTP y quedan auditados (1.20b)**, porque en sombra solo cambian lo que "habría" pasado. En E2 entran, junto con la capacidad de respuesta que protegen: cuatro ojos (servidor y web), clasificador de reducciones, guardrail de `mgmt_ips`, C1 (evidencia local), aviso por email, C3, C5, rotación de claves y simulacro.
+
 Decisión del CISO (2026-12-08): `auto-chain` con `stacked-to-main`. `sdd-apply` implementa un slice autónomo por vez, con commits por unidad de trabajo, y cada PR se revierte solo. Más de 2 PRs encadenados requieren PR tracker en borrador (chained-pr).
 
-Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca `linguist-generated` y no cuenta para las 400 líneas; (b) vista web en vivo por polling cada 5 s (el design no fija mecanismo, cumple <= 10 s); (c) los límites numéricos de `policyguard` son valores INICIALES (decisión del CISO) y se calibran con los datos de sombra antes de E2 (2.24.6); (d) la seguridad del producto entra en el orden de entrega: CI de seguridad antes que todo (1.1b), `policyguard` antes de la política firmada (1.4b a 1.5b), auditoría y TOTP antes de cuatro ojos (1.11b, 1.12b), cuatro ojos antes de cualquier alta de allowlist o `protegido` (1.20b a 1.20d).
+Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca `linguist-generated` y no cuenta para las 400 líneas; (b) vista web en vivo por polling cada 5 s (el design no fija mecanismo, cumple <= 10 s); (c) los límites numéricos de `policyguard` son valores INICIALES (decisión del CISO) y se calibran con los datos de sombra antes de E2 (2.24.6); (d) cada control de seguridad entra con la capacidad que protege: CI de seguridad antes que todo (1.1b), límites de `policyguard` antes de la política firmada (1.4b, 1.5b), auditoría y TOTP antes de cualquier cambio de política (1.11b, 1.12b, 1.20b); cuatro ojos y clasificador, en E2 antes de habilitar `auto_response_enabled` en cualquier tenant (2.6d a 2.6g, exigido por 2.8.4).
 
 ### Suggested Work Units
 
 | Unit | Goal | PRs | Notes |
 |------|------|-----|-------|
 | U1 | Repo listo, CI seguro y contratos | 1.1a, 1.1b, 1.2 | Base de todo. 1.1b (CI de seguridad) se mergea antes que cualquier otro slice |
-| U2 | Dominio, guardrails y pipeline del agente (Linux) | 1.3 a 1.8b (incluye 1.4b, 1.4c, 1.5b, 1.8b) | Pista A, sin Windows. `policyguard` es módulo propio |
-| U3 | Servidor: datos, secretos, auditoría, auth, PKI, NATS, enrolamiento, ingest, incidentes, API, cuatro ojos | 1.9 a 1.20d (incluye 1.9b, 1.11b, 1.12b, 1.13b, 1.18b, 1.20b a 1.20d) | Pista B |
+| U2 | Dominio, límites y pipeline del agente (Linux) | 1.3 a 1.8b (incluye 1.4b, 1.5b, 1.8b) | Pista A, sin Windows. `policyguard` es módulo propio (en E1 solo `Validate`) |
+| U3 | Servidor: datos, secretos, auditoría, auth, PKI, NATS, enrolamiento, ingest, incidentes, API, cambios de política con una persona | 1.9 a 1.20b (incluye 1.9b, 1.11b, 1.12b, 1.13b, 1.18b) | Pista B |
 | U4 | Sensores Windows | 1.21 a 1.28 (incluye 1.23b) | Pista D, necesita puertos de 1.6 |
 | U5 | Agente instalable, canal, servicio y release | 1.29 a 1.33b | Une pistas A, B y D |
-| U6 | Deploy, docs, laboratorio y respuesta a compromiso | 1.34 a 1.36b (incluye 1.34b, 1.35b, 1.35c, 1.36b) | Pista F |
-| U7 | Web mínima con aprobación de cambios | 1.37 a 1.40 (incluye 1.39b) | Pista E |
-| U8 | Respuesta en el agente y auditoría | 2.1 a 2.9 (incluye 2.5b, 2.6b, 2.6c) | WFP, kill, comandos, C1, break-glass, kill switch, copia externa de auditoría (C5) |
-| U9 | Aprobación humana y aviso fuera de banda | 2.10 a 2.17b (incluye 2.13b, 2.13c, 2.17b) | Servidor, push, mobile, SMTP, C3 |
+| U6 | Deploy, docs, laboratorio y runbook de plataforma | 1.34 a 1.36b (incluye 1.34b, 1.35b, 1.36b) | Pista F |
+| U7 | Web mínima | 1.37 a 1.40 (incluye 1.39b: alertas de guardrail y usuarios) | Pista E |
+| U8 | Respuesta en el agente, cuatro ojos y auditoría | 2.1 a 2.9c (incluye 2.1b, 2.5b, 2.6b a 2.6g, 2.9b, 2.9c) | WFP, kill, comandos, C1, break-glass, kill switch, cuatro ojos, copia externa de auditoría (C5), rotación de claves y simulacro |
+| U9 | Aprobación humana y aviso fuera de banda | 2.10 a 2.17c (incluye 2.13b, 2.13c, 2.17b, 2.17c) | Servidor, push, mobile, SMTP, C3, web de cambios pendientes |
 | U10 | Reporte, feed, cierre | 2.18 a 2.24 | Plantilla, narrativa, feed, lab E2, calibración de límites |
 
 ### Grupos paralelizables (sin dependencia entre sí, una vez cumplidas las deps)
 
 | Grupo | Slices | Condición |
 |-------|--------|-----------|
-| G1 | 1.2, 1.3 y 1.4b | tras 1.1b (1.4c tras 1.4b) |
-| G2 | pista A (1.4, 1.4c, 1.5, 1.5b, 1.6 a 1.8b) y pista B (1.9 a 1.13b) | tras 1.1b; B no toca el agente |
+| G1 | 1.2, 1.3 y 1.4b | tras 1.1b |
+| G2 | pista A (1.4, 1.5, 1.5b, 1.6 a 1.8b) y pista B (1.9 a 1.13b) | tras 1.1b; B no toca el agente |
 | G3 | 1.21 a 1.28 y 1.23b (sensores) entre sí, y 1.34 (deploy) | sensores tras 1.6; 1.23b tras 1.23; deploy tras 1.9b y 1.15 |
-| G4 | web 1.37 con servidor 1.16 a 1.20d | 1.37 solo necesita 1.2 y 1.12b |
-| G5 | 1.9b y 1.11b (secretos y auditoría) con la pista A de `policyguard` (1.4b, 1.4c) | independientes hasta 1.12b y 1.20b |
-| G6 | 2.1 a 2.4 (agente) con 2.6, 2.6b y 2.10 (servidor) | tras 1.31 y 1.18 respectivamente |
+| G4 | web 1.37 con servidor 1.16 a 1.20b | 1.37 solo necesita 1.2 y 1.12b |
+| G5 | 1.9b y 1.11b (secretos y auditoría) con `policyguard` (1.4b) | independientes hasta 1.12b y 1.20b |
+| G6 | 2.1 a 2.4 (agente) con 2.6, 2.6b, 2.6d a 2.6g (cuatro ojos) y 2.10 (servidor) | tras 1.31 y 1.18 respectivamente; los cuatro ojos deben estar antes de 2.8.4 |
 | G7 | 2.14 (mobile) con 2.13b (SMTP), 2.18 (reporte) y 2.20 (feed servidor) | tras sus deps |
 
 Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./internal/app/...` (unit, cualquier SO); `cd agent && go test ./...` (Windows); `cd agent && go test -tags=integration ./internal/adapters/windows/...` (Windows, admin); `cd contracts/policyguard && go test ./...` (y `-fuzz=FuzzValidate -fuzztime=30s`); `cd server && go test ./...`; `cd server && go test -tags=integration ./...` (Docker); `pnpm --filter web test`; `pnpm --filter mobile test`; `golangci-lint run ./...`; `pnpm -r lint`; `pnpm -r typecheck`. Seguridad (design §18.7), en cada módulo Go: `govulncheck ./...` y `gosec ./...`; `gitleaks detect`; `pnpm audit --audit-level high`; `scripts/check-pinned-actions.sh`.
@@ -55,7 +57,7 @@ Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./int
 
 # PARTE 1: ENTREGA 1 (modo sombra, se pilotea sola)
 
-Criterio de cierre E1 (proposal): Critical en sombra <= 2 s p95, <= 1 Critical falso por 100 hosts/semana, CPU < 2 % y RAM < 150 MB, evento en web <= 10 s, servidor en < 30 min, el agente rechaza el 100 % de los sobres bien firmados que violan los guardrails, ninguna política que reduce protección se firma sin segundo aprobador y el CI de seguridad corre desde el primer PR. Nada de E1 ejecuta acciones de respuesta.
+Criterio de cierre E1 (proposal): Critical en sombra <= 2 s p95, <= 1 Critical falso por 100 hosts/semana, CPU < 2 % y RAM < 150 MB, evento en web <= 10 s, servidor en < 30 min, el agente rechaza el 100 % de los sobres bien firmados que violan los límites numéricos, de canarios y de allowlist, y el CI de seguridad corre desde el primer PR. Nada de E1 ejecuta acciones de respuesta.
 
 ## 1. Bootstrap y contratos
 
@@ -117,23 +119,14 @@ Tests: ningún camino en sombra devuelve acciones ejecutables; protegido nunca d
 
 ### PR 1.4b `contracts/policyguard`: límites y `Validate` (~340 líneas, depende de: 1.1b)
 Meta: paquete compartido de solo stdlib con los límites embebidos y la validación pura de una política.
-Specs: `product-security` "Guardrails del agente" (escenarios de rechazo: `%TEMP%`, canarios apagados, umbral para aislar todo, una sola señal alcanza Critical, hueco en el aislamiento); design §18.2, ADR 15.
-- [ ] 1.4b.1 Test primero (table-driven, una fila por regla de §18.2): canarios apagados o sin ubicaciones; allowlist con ruta en `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `Downloads` o perfil, ítem sin SHA-256 ni firmante, firmante o hash comodín o vacío; High fuera de 60 a 85; Critical fuera de 85 a 98 (Critical 40 rechaza); Critical menos High < 10; tope por tipo x 100 >= Critical (0.95 con Critical 90 rechaza, el canario queda exento); `H` fuera de 15 a 300 s; `W` fuera de 60 a 900 s; `mgmt_ips` o `server_ips` en `0.0.0.0/0`, más amplias que /24 (IPv4) o /64 (IPv6), o más de 16 entradas
+Specs: `product-security` "Guardrails del agente" (escenarios de rechazo: `%TEMP%`, canarios apagados, umbral para aislar todo, una sola señal alcanza Critical); design §18.2, ADR 15. La regla de `mgmt_ips` y `server_ips` entra en E2 (2.1b).
+- [ ] 1.4b.1 Test primero (table-driven, una fila por regla de §18.2): canarios apagados o sin ubicaciones; allowlist con ruta en `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `Downloads` o perfil, ítem sin SHA-256 ni firmante, firmante o hash comodín o vacío; High fuera de 60 a 85; Critical fuera de 85 a 98 (Critical 40 rechaza); Critical menos High < 10; tope por tipo x 100 >= Critical (0.95 con Critical 90 rechaza, el canario queda exento); `H` fuera de 15 a 300 s; `W` fuera de 60 a 900 s
 - [ ] 1.4b.2 Crear `contracts/policyguard/go.mod` (módulo propio, solo stdlib) y `limits.go` con los límites como constantes (comentario: valores INICIALES, se calibran en sombra)
 - [ ] 1.4b.3 Crear `policy.go` (tipos mínimos con los campos que mira el guard) y `validate.go`: `Validate(Policy) []Violation` pura, sin I/O, con `Violation{Rule, Detail}`
 - [ ] 1.4b.4 `FuzzValidate`: nunca entra en pánico y toda política que pasa cumple los invariantes
 - [ ] 1.4b.5 Test de arquitectura: el módulo solo importa stdlib
 - [ ] 1.4b.6 Agregar el módulo a `go.work` y a la matriz `security-go` de 1.1b
 Tests: `cd contracts/policyguard && go test ./...`; corre en ubuntu.
-
-### PR 1.4c `policyguard.Classify` y `DiffHash` (~320 líneas, depende de: 1.4b)
-Meta: función pura que dice qué cambios reducen protección. La misma en servidor y agente.
-Specs: `product-security` "Cuatro ojos" (qué reduce protección); "Guardrails del agente" ("Reducción aceptada"); design §18.1.
-- [ ] 1.4c.1 Test primero: tabla de §18.1. Reducen: alta o ampliación de allowlist; subir High o Critical; bajar severidad, confianza o tope; acortar `H` o `W`; quitar ubicaciones de canarios; `mode` de enforce a shadow; `auto_enabled` a false; marcar un host `protegido`; agregar `mgmt_ips`. Lo contrario no reduce. Un cambio mixto lista solo las reducciones
-- [ ] 1.4c.2 Crear `classify.go`: `Classify(old, new Policy) []Reduction` con `Reduction{Kind, Detail}`
-- [ ] 1.4c.3 Crear `diff.go`: `Diff(old, new)` legible (para web y auditoría) y `DiffHash(old, new)` determinístico (ata la aprobación de 1.20c)
-- [ ] 1.4c.4 `FuzzClassify`: sin pánico, `Classify(p, p)` vacío, `DiffHash` estable
-Tests: `cd contracts/policyguard && go test ./...`.
 
 ### PR 1.5 Sobre firmado con lista de firmas, anti-replay y política v1 (~350 líneas, depende de: 1.3)
 Meta: sobre `{payload, sigs[]}` Ed25519, verificación y política v1 con defaults embebidos. Los guardrails entran en 1.5b.
@@ -145,15 +138,14 @@ Specs: `risk-scoring` Política versionada ("Servidor inalcanzable", "Política 
 - [ ] 1.5.5 Rechazar `kind` de sobre desconocido (design §4.6)
 Tests: tabla de sobres inválidos, ninguno se aplica.
 
-### PR 1.5b Guardrails al recibir y cargar una política (~350 líneas, depende de: 1.5, 1.4b, 1.4c)
-Meta: `ApplyPolicy` pura = firma + `Validate` + `Classify`. Rechazo completo o aceptación con reducciones. Una firma válida NO alcanza.
-Specs: `product-security` "Guardrails del agente" (todos los escenarios, incluido "Replay de una política vieja"); criterio de éxito "el agente rechaza el 100 % de los sobres bien firmados que violan los guardrails".
+### PR 1.5b Límites al recibir y cargar una política (~320 líneas, depende de: 1.5, 1.4b)
+Meta: `ApplyPolicy` pura = firma + `Validate`. Rechazo completo si viola un límite. Una firma válida NO alcanza. El clasificador de reducciones (`Classify`) entra en E2 (2.6d).
+Specs: `product-security` "Guardrails del agente" (escenarios de rechazo y "Replay de una política vieja"); criterio de éxito "el agente rechaza el 100 % de los sobres bien firmados que violan los límites".
 - [ ] 1.5b.1 Test primero: corpus de >= 12 sobres con FIRMA VÁLIDA (clave efímera generada en el test) que violan cada regla de `Validate`; el agente rechaza el 100 % y no aplica ninguno
-- [ ] 1.5b.2 Crear `agent/internal/domain/applypolicy.go`: `ApplyPolicy(envelope, current, lastSeq) Result` (aceptada con `Reductions`, o rechazada con `Violations`)
+- [ ] 1.5b.2 Crear `agent/internal/domain/applypolicy.go`: `ApplyPolicy(envelope, current, lastSeq) Result` (aceptada, o rechazada con `Violations`)
 - [ ] 1.5b.3 Test: v10 (más permisiva) tras v12 se rechaza por `seq`; política cacheada que no pasa guardrails al cargar arranca con defaults en sombra (mismo camino que firma inválida)
-- [ ] 1.5b.4 Test: política con una entrada de allowlist por SHA-256 aprobada por cuatro ojos se acepta y devuelve la reducción con `requested_by` y `approved_by` del `change`
-- [ ] 1.5b.5 Actualizar `arch_test.go` de 1.3: el dominio importa solo stdlib y `contracts/policyguard`
-- [ ] 1.5b.6 Test: ningún campo de política puede cambiar los límites (viven en el binario)
+- [ ] 1.5b.4 Actualizar `arch_test.go` de 1.3: el dominio importa solo stdlib y `contracts/policyguard`
+- [ ] 1.5b.5 Test: ningún campo de política puede cambiar los límites (viven en el binario)
 Tests: `go test ./internal/domain/...` en ubuntu.
 
 ### PR 1.6 Pipeline, puertos y dobles (~390 líneas, depende de: 1.4, 1.5b)
@@ -187,12 +179,12 @@ Tests: `go test ./internal/adapters/store/...` (puro Go, corre en ubuntu).
 
 ### PR 1.8b Auditoría local del agente (~300 líneas, depende de: 1.8, 1.5b)
 Meta: registro local append-only y encadenado que sobrevive al servidor, y reporte al servidor por el outbox.
-Specs: `product-security` "Guardrails del agente" (rechazo auditado y reportado, "Reducción aceptada", "Replay"); `agent-enrollment` "Persistencia ante reinicio".
-- [ ] 1.8b.1 Test primero: `policy_rejected_guardrail`, `policy_reduction_applied` y `command_rejected` quedan en bbolt con hash encadenado; no existe API de borrado; reabrir conserva; una cadena alterada se detecta
+Specs: `product-security` "Guardrails del agente" (rechazo auditado y reportado, "Replay"); `agent-enrollment` "Persistencia ante reinicio".
+- [ ] 1.8b.1 Test primero: `policy_rejected_guardrail` queda en bbolt con hash encadenado; no existe API de borrado; reabrir conserva; una cadena alterada se detecta
 - [ ] 1.8b.2 Crear `agent/internal/adapters/store/audit.go` (bucket `audit`, append-only, `prev_hash`, tamaño acotado con rotación que conserva la cabecera de la cadena)
 - [ ] 1.8b.3 Puerto `AuditLog` en `ports` y fake; `ApplyPolicy` y el pipeline lo usan
 - [ ] 1.8b.4 Publicar cada entrada como `evt.<agent>.audit` por el outbox (encolado sin red, orden y dedupe de 1.8)
-- [ ] 1.8b.5 Agregar al OpenAPI el tipo `AuditEvent` (kinds: `policy_rejected_guardrail`, `policy_reduction_applied`, `command_rejected`, `isolate_without_local_evidence`, `breakglass_used`) y regenerar
+- [ ] 1.8b.5 Agregar al OpenAPI el tipo `AuditEvent` (E1: `policy_rejected_guardrail`; los kinds de E2 `policy_reduction_applied`, `command_rejected`, `isolate_without_local_evidence`, `breakglass_used` los suma cada slice que los emite) y regenerar
 Tests: `go test ./internal/adapters/store/...` (puro Go, ubuntu).
 
 ## 3. Pista B: servidor
@@ -338,15 +330,15 @@ Tests: unit de la máquina de estados; integración del flujo decision a inciden
 
 ### PR 1.18b Ingesta de auditoría del agente y alerta de guardrail (~300 líneas, depende de: 1.16, 1.11b, 1.8b)
 Meta: el servidor registra lo que el agente rechaza o acepta, y alerta si un sobre firmado viola los guardrails.
-Specs: `product-security` "Guardrails del agente" (rechazo reportado, reducción reportada); design §18.1 (alerta de prioridad alta, posible compromiso o bug).
-- [ ] 1.18b.1 Test primero: `policy_rejected_guardrail` crea una alerta de prioridad alta del tenant; `policy_reduction_applied` queda con versión y actores; el mismo `Nats-Msg-Id` no duplica
+Specs: `product-security` "Guardrails del agente" (rechazo reportado); design §18.1 (alerta de prioridad alta, posible compromiso o bug).
+- [ ] 1.18b.1 Test primero: `policy_rejected_guardrail` crea una alerta de prioridad alta del tenant; el mismo `Nats-Msg-Id` no duplica
 - [ ] 1.18b.2 Migración `*_agent_audit.sql`: `agent_audit_events` y `platform_alerts` con RLS
 - [ ] 1.18b.3 En el ingest, enrutar `evt.<agent>.audit` a esas tablas y asentar `agent_policy_rejected` en `audit_log` (1.11b)
 - [ ] 1.18b.4 `GET /alerts` y marcar leída
 Tests: integración con NATS y Postgres.
 
 ### PR 1.19 API de lectura de hosts e incidentes (~270 líneas, depende de: 1.18)
-Meta: REST de lectura con permisos. Marcar `protegido` y la allowlist son cambios que reducen protección y pasan por cuatro ojos (1.20d).
+Meta: REST de lectura con permisos. Marcar `protegido` y la allowlist son cambios de política: una persona con TOTP en E1 (1.20b), cuatro ojos en E2 (2.6g).
 Specs: `incident-management` "Ciclo de vida" (consulta); `tenant-management` "Acción sin permiso".
 - [ ] 1.19.1 Test primero: `viewer` lee hosts e incidentes de su tenant y no los de otro; usuario sin sesión recibe 401
 - [ ] 1.19.2 Handlers `GET /hosts` y `GET /hosts/{id}` (incluye etiqueta `protegido` vigente y pendiente)
@@ -355,45 +347,25 @@ Specs: `incident-management` "Ciclo de vida" (consulta); `tenant-management` "Ac
 Tests: integración con RLS y roles.
 
 ### PR 1.20 Publicar política firmada: servicio (~340 líneas, depende de: 1.17, 1.19, 1.4b, 1.11b)
-Meta: versión N+1 firmada, `ctl.broadcast`, rollback. Solo lo invocan los flujos de cambio (1.20b a 1.20d).
+Meta: versión N+1 firmada, `ctl.broadcast`, rollback. Solo lo invoca el servicio de cambios (1.20b en E1; cuatro ojos en E2).
 Specs: `agent-enrollment` "Nueva versión"; `incident-management` "la etiqueta viaja por política"; `product-security` "Guardrails del agente" (el servidor no firma lo que el agente rechazaría).
 - [ ] 1.20.1 Test primero: `PublishPolicy` crea la versión N+1 firmada (`sigs[0]`) y emite `ctl.broadcast` con `policy_version`; una política que viola `policyguard.Validate` NO se firma y el error nombra la regla
-- [ ] 1.20.2 Crear el servicio `PublishPolicy(ctx, tenant, body, change)`: valida con `policyguard`, firma con el Ed25519 del tenant, guarda e incluye `change.requested_by` y `change.approved_by` en el payload; `GET /policies`
+- [ ] 1.20.2 Crear el servicio `PublishPolicy(ctx, tenant, body, change)`: valida con `policyguard`, firma con el Ed25519 del tenant, guarda e incluye `change.requested_by` y `change.approved_by` (vacío en E1) en el payload; `GET /policies`
 - [ ] 1.20.3 Incluir `host_overrides.protected` y `allowlist` en el cuerpo de la política generada
-- [ ] 1.20.4 Rollback = nueva versión con el cuerpo anterior (si reduce protección, entra por el flujo de cambio)
+- [ ] 1.20.4 Rollback = nueva versión con el cuerpo anterior (entra por el servicio de cambios: una persona con TOTP en E1, cuatro ojos en E2)
 - [ ] 1.20.5 Rechazar `auto_response_enabled` en E1 (movido desde 1.19)
 - [ ] 1.20.6 Auditar cada publicación en `audit_log`
 Tests: integración; el sobre verifica con el dominio del agente (vector compartido de 1.13).
 
-### PR 1.20b Cuatro ojos 1/3: solicitudes de cambio y clasificación (~380 líneas, depende de: 1.20, 1.4c, 1.12b, 1.11b)
-Meta: un cambio que reduce protección queda pendiente y sin firmar; uno que solo la aumenta lo firma una persona con TOTP.
-Specs: `product-security` "Cuatro ojos" ("Cambio que aumenta protección", "Falta el segundo aprobador", "Versión base cambiada", "Tenant con un solo usuario elegible"); design §18.1.
-- [ ] 1.20b.1 Test primero: bajar Critical de 95 a 90 con TOTP firma sin segundo aprobador; un cambio con reducciones queda `pending` y no se firma; un tenant con un único owner y sin approver recibe "falta un segundo usuario elegible"; a las 24 h pasa a `expired`; si se publica N+1 antes, pasa a `stale`
-- [ ] 1.20b.2 Migración `*_change_requests.sql`: `change_requests` (`base_version`, `diff`, `diff_hash`, `reductions`, `requested_by`, `status`, `expires_at`, `used_at`) con RLS
-- [ ] 1.20b.3 Servicio `ProposeChange`: `policyguard.Classify` y `DiffHash`, `RequireRecentTOTP` (1.12b) del solicitante, firma directa o `pending`; el segundo usuario elegible puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant (sin atajo por `platform_admin`)
-- [ ] 1.20b.4 `POST /policies/changes`, `GET /policies/changes`, `GET /policies/changes/{id}` (diff con reducciones resaltadas) y job del worker que vence a las 24 h
-- [ ] 1.20b.5 Agregar al OpenAPI los schemas y rutas de solicitudes de cambio y regenerar
-- [ ] 1.20b.6 Auditar solicitud, vencimiento y `stale`
-Tests: integración Postgres; unit del servicio con reloj inyectado.
-
-### PR 1.20c Cuatro ojos 2/3: aprobación y firma (~340 líneas, depende de: 1.20b)
-Meta: un SEGUNDO usuario aprueba con TOTP; la aprobación se usa una sola vez y se ata a versión base y diff.
-Specs: `product-security` "Cuatro ojos" ("Allowlist aprobada por un segundo usuario", "Autoaprobación", "Aprobador sin rol", "Aprobación reutilizada").
-- [ ] 1.20c.1 Test primero: un approver distinto con TOTP aprueba y se firma N+1 con `requested_by` y `approved_by`; el mismo usuario (otra sesión o dispositivo) es rechazado y auditado; `analyst` y `viewer` reciben 403 y el pedido sigue pendiente; reenviar la aprobación para otro diff o la misma versión se rechaza y audita
-- [ ] 1.20c.2 `POST /policies/changes/{id}/approve` y `/reject`: `UPDATE ... SET used_at` atómico con `status='pending'`, `base_version` vigente y `diff_hash` igual; rol approver u owner, mismo tenant, distinto del solicitante, TOTP reciente
-- [ ] 1.20c.3 Al aprobar, llamar a `PublishPolicy` (1.20) y auditar a ambos actores en `audit_log`
-- [ ] 1.20c.4 Emitir el evento de dominio `policy_reduction_signed` para el aviso de E2 (2.13c)
-- [ ] 1.20c.5 Test de concurrencia: dos aprobaciones simultáneas firman una sola versión
-Tests: integración Postgres.
-
-### PR 1.20d Cuatro ojos 3/3: allowlist y `protegido` como solicitudes (~300 líneas, depende de: 1.20c, 1.19)
-Meta: las dos acciones más comunes que reducen protección entran por el flujo de cuatro ojos.
-Specs: `incident-management` "Etiqueta `protegido`" (la etiqueta llega al agente tras la segunda aprobación) y "Marcar falso positivo"; `web-console` "Gestión de protegido" ("Rol sin permiso"); `tenant-management` "Acción sin permiso"; design §18.1 (quien pide: owner, o analyst desde "falso positivo, agregar a allowlist").
-- [ ] 1.20d.1 Test primero: `owner` marca `protegido` y queda pendiente hasta que un approver distinto apruebe; `viewer` recibe 403 y no cambia nada; `analyst` puede pedir una entrada de allowlist desde un falso positivo
-- [ ] 1.20d.2 `PUT /hosts/{id}/protected` y CRUD de `allowlist_entries` (SHA-256 o firmante, razón, vencimiento) arman un diff y llaman a `ProposeChange`; quitar `protegido` o una entrada aumenta protección y requiere una persona
-- [ ] 1.20d.3 Rechazar en el servidor ítems sin SHA-256 ni firmante y rutas en ubicaciones escribibles por el usuario (`policyguard.Validate`)
-- [ ] 1.20d.4 El falso positivo devuelve la sugerencia de allowlist como pedido prearmado
-- [ ] 1.20d.5 Auditar la solicitud y el resultado
+### PR 1.20b Cambios de política con una persona: TOTP y auditoría (~330 líneas, depende de: 1.20, 1.12b, 1.11b)
+Meta: allowlist, `protegido` y demás cambios de política los aplica UNA persona con TOTP y quedan auditados. En E1 el agente solo observa (sombra), así que estos cambios solo mueven lo que "habría" pasado. Cuatro ojos entra en E2 (2.6e a 2.6g).
+Specs: `product-security` "Cambios de política con una persona en sombra"; `incident-management` "Etiqueta `protegido`" (inmediata con TOTP y auditoría en E1), "Marcar falso positivo"; `web-console` "Gestión de protegido" ("Rol sin permiso"); `tenant-management` "Acción sin permiso".
+- [ ] 1.20b.1 Test primero: `owner` marca `protegido` con TOTP y sale la política N+1 firmada y auditada; sin TOTP vigente no cambia nada; `viewer` recibe 403; `analyst` puede pedir una entrada de allowlist desde un falso positivo
+- [ ] 1.20b.2 Servicio `ChangePolicy` detrás de la interfaz `ChangeGate`: en E1 la implementa `SinglePersonGate` (`RequireRecentTOTP` de 1.12b, `policyguard.Validate`, `PublishPolicy`, auditoría); en E2 se cambia por `FourEyesGate` (2.6e). Flag `FOUR_EYES_ENFORCED=false` en E1
+- [ ] 1.20b.3 `POST /policies`, `PUT /hosts/{id}/protected` y CRUD de `allowlist_entries` (SHA-256 o firmante, razón, vencimiento) arman el cuerpo y llaman a `ChangePolicy`
+- [ ] 1.20b.4 Rechazar en el servidor ítems sin SHA-256 ni firmante y rutas en ubicaciones escribibles por el usuario (`policyguard.Validate`)
+- [ ] 1.20b.5 El falso positivo devuelve la sugerencia de allowlist como pedido prearmado
+- [ ] 1.20b.6 Auditar quién cambió qué (`audit_log`, 1.11b) y agregar las rutas al OpenAPI
 Tests: integración con RLS y roles.
 
 ## 4. Pista D: sensores Windows
@@ -577,26 +549,12 @@ Specs: `control-plane-deployment` "Salud y guía en español", "Restore".
 - [ ] 1.35.4 Ensayo cronometrado de instalación en Linux limpio (< 30 min) y restore con tenants, hosts e incidentes
 Tests: ensayo registrado en el PR.
 
-### PR 1.35b Rotación de la clave de tenant y re-enrolamiento (~380 líneas, depende de: 1.15, 1.29, 1.13b)
-Meta: reemplazar la clave de firma de un tenant, de rutina o por compromiso.
-Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Simulacro de clave de tenant filtrada"); design §18.9 punto 2.
-- [ ] 1.35b.1 Test primero: tras `rotate-key --compromised` y el re-enrolamiento, el agente rechaza un sobre firmado con la clave vieja; la rotación de rutina (`kind=key_rotation` firmada por la clave vigente) se acepta y fija la nueva
-- [ ] 1.35b.2 `shieldd tenant rotate-key [--compromised]`: genera la clave nueva y, con `--compromised`, revoca la vieja sin firmar nada con ella
-- [ ] 1.35b.3 Sobre `kind=key_rotation` firmado por la clave vigente (rotación de rutina), con `seq`
-- [ ] 1.35b.4 Agente: aceptar `key_rotation`; `shield-agent enroll --force` con un token nuevo reemplaza la clave fijada del tenant y los certificados
-- [ ] 1.35b.5 Revocar los certificados de agente emitidos bajo la clave comprometida
-- [ ] 1.35b.6 Auditar en servidor y en la auditoría local (1.8b)
-Tests: integración server + agente con fakes; flujo en Linux.
-
-### PR 1.35c Runbook de compromiso de plataforma, rotación de CA y simulacro (~350 líneas, depende de: 1.35b, 1.34b, 1.36)
-Meta: respuesta ensayada antes del primer cliente pago.
-Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" (ambos escenarios); design §18.9; `SECURITY.md`.
-- [ ] 1.35c.1 Test primero (integración): durante la rotación de CA emisora, agentes con certificado de la CA vieja y de la nueva conectan; con `--compromised` el de la vieja se rechaza
-- [ ] 1.35c.2 `shieldd pki rotate-issuer [--compromised]`: emite una CA emisora nueva desde la raíz offline; Caddy confía en ambas durante la transición
-- [ ] 1.35c.3 Crear `docs/runbooks/platform-compromise.md` con los 6 pasos de §18.9: contener (kill switch y restringir la consola), clave de tenant, CA emisora, raíz comprometida, hosts aislados con break-glass (disponible desde 2.7) y reconstruir desde backup limpio con rotación de secretos y revisión de la auditoría local (y de la copia externa si C5 está habilitada)
-- [ ] 1.35c.4 Escenario `lab/Invoke-LabScenario.ps1 -Scenario key-compromise`: clave de tenant "filtrada", re-enrolamiento de los agentes, rechazo de sobres con la clave vieja, duración registrada
-- [ ] 1.35c.5 Registrar el simulacro en el PR (requisito antes del primer cliente pago) y repasar `SECURITY.md` (contacto y plazos)
-Tests: integración con PKI; simulacro de laboratorio registrado.
+### PR 1.35b Runbook de compromiso de plataforma, documento (~150 líneas, depende de: 1.34b, 1.13b)
+Meta: procedimiento escrito y revisado. El código de rotación y el simulacro entran en E2 (2.9b, 2.9c), junto con la capacidad que protegen.
+Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Reporte externo"); design §18.9.
+- [ ] 1.35b.1 Crear `docs/runbooks/platform-compromise.md` con los 6 pasos de §18.9 (contener, clave de tenant, CA emisora, raíz comprometida, hosts aislados, reconstruir y rotar secretos); los pasos que dependen de código de E2 quedan marcados "disponible desde 2.7, 2.9b o 2.9c"
+- [ ] 1.35b.2 Revisar `SECURITY.md` (contacto, plazos, alcance) y enlazar el runbook desde `README.md` y `docs/runbooks/secrets.md`
+Tests: revisión del documento en el PR (enlaces válidos).
 
 ### PR 1.36 Simulador `ransim` y laboratorio (~390 líneas, depende de: 1.31)
 Meta: reproducir ransomware seguro en la VM Hyper-V.
@@ -629,43 +587,41 @@ Specs: `web-console` "Idioma"; `tenant-management` "Autenticación de usuarios".
 - [ ] 1.37.5 Test: textos en español en la pantalla de login y el layout
 Tests: `pnpm --filter web test`; CI ubuntu.
 
-### PR 1.38 Web: hosts (~380 líneas, depende de: 1.19, 1.20d, 1.37)
+### PR 1.38 Web: hosts (~380 líneas, depende de: 1.19, 1.20b, 1.37)
 Meta: lista, detalle, `protegido`, estado de conexión.
 Specs: `web-console` "Vista de hosts" ("Host sin contacto"), "Gestión de protegido" ("Rol sin permiso"), "Conexión en vivo perdida".
-- [ ] 1.38.1 Test primero: host "sin contacto" muestra la hora del último heartbeat; viewer no ve el control `protegido`; owner solicita `protegido` y ve "pendiente de segunda aprobación"
+- [ ] 1.38.1 Test primero: host "sin contacto" muestra la hora del último heartbeat; viewer no ve el control `protegido`; owner marca `protegido` con TOTP y ve el cambio aplicado
 - [ ] 1.38.2 Lista de hosts (score, nivel, conexión, heartbeat, modo, etiqueta)
-- [ ] 1.38.3 Detalle de host con control "Solicitar protegido" solo para `owner` (cuatro ojos, 1.20d)
+- [ ] 1.38.3 Detalle de host con control de `protegido` solo para `owner` (TOTP, 1.20b; en E2 pasa a solicitud, 2.17c)
 - [ ] 1.38.4 Polling cada 5 s y banner "datos desactualizados" con reintento
 Tests: Vitest con mock del contrato.
 
-### PR 1.39 Web: incidentes y allowlist (~380 líneas, depende de: 1.38, 1.20d)
+### PR 1.39 Web: incidentes y allowlist (~380 líneas, depende de: 1.38, 1.20b)
 Meta: lista y detalle con línea de tiempo, clasificación, allowlist, tokens.
 Specs: `web-console` "Vista de incidentes" ("Detalle en sombra"); `incident-management` "Marcar falso positivo".
 - [ ] 1.39.1 Test primero: detalle en sombra muestra señales, score y "habría aislado"
 - [ ] 1.39.2 Lista y detalle de incidentes con línea de tiempo
 - [ ] 1.39.3 Acción resolver o falso positivo con nota y oferta de allowlist
-- [ ] 1.39.4 Pantallas de allowlist (el alta es una solicitud de cambio) y de tokens de enrolamiento (con lote CSV)
+- [ ] 1.39.4 Pantallas de allowlist (alta inmediata con TOTP y auditoría en E1) y de tokens de enrolamiento (con lote CSV)
 - [ ] 1.39.5 Pantalla de política (ver versión y avance de aplicación)
 Tests: Vitest.
 
-### PR 1.39b Web: cambios pendientes y aprobación (~370 líneas, depende de: 1.39, 1.20c, 1.18b, 1.12b)
-Meta: el segundo aprobador ve el diff, las reducciones resaltadas y aprueba con TOTP.
-Specs: `product-security` "Cuatro ojos" (todos los escenarios, vista); `tenant-management` "Fuerza bruta sobre una cuenta" (desbloqueo); "Guardrails del agente" (alerta visible).
-- [ ] 1.39b.1 Test primero: un aprobador distinto ve el diff con reducciones resaltadas y aprueba con TOTP; el solicitante no ve el botón de aprobar; un pedido `stale` o `expired` no se aprueba y ofrece "rehacer"; un tenant con un único usuario elegible muestra el aviso
-- [ ] 1.39b.2 Pantalla "Cambios pendientes" (lista, detalle, diff, aprobar o rechazar con diálogo de TOTP)
-- [ ] 1.39b.3 Aviso de onboarding: "se necesitan dos usuarios elegibles para reducir protección"
-- [ ] 1.39b.4 Banner de alertas de guardrail (1.18b) por tenant
-- [ ] 1.39b.5 Pantalla de usuarios: desbloquear cuenta y reset de TOTP (owner)
+### PR 1.39b Web: alertas de guardrail y usuarios (~220 líneas, depende de: 1.39, 1.18b, 1.12b)
+Meta: ver los rechazos del agente y administrar bloqueos de cuentas.
+Specs: `tenant-management` "Fuerza bruta sobre una cuenta" (desbloqueo); `product-security` "Guardrails del agente" (alerta visible).
+- [ ] 1.39b.1 Test primero: un `policy_rejected_guardrail` muestra un banner de prioridad alta con la regla violada; un owner desbloquea una cuenta bloqueada y resetea su TOTP
+- [ ] 1.39b.2 Banner de alertas de guardrail (1.18b) por tenant
+- [ ] 1.39b.3 Pantalla de usuarios: desbloquear cuenta y reset de TOTP (owner)
 Tests: Vitest con mock del contrato.
 
-### PR 1.40 E2E web y latencia de visualización (~290 líneas, depende de: 1.39b, 1.34)
+### PR 1.40 E2E web y latencia de visualización (~270 líneas, depende de: 1.39b, 1.34)
 Meta: Playwright contra compose dev; cierre de E1.
 Specs: `web-console` "Latencia de visualización" ("Evento nuevo"); `tenant-management` "Test RLS automatizado" (nivel UI).
 - [ ] 1.40.1 Configurar Playwright contra `docker compose` dev
 - [ ] 1.40.2 Test: evento publicado por NATS aparece en la lista en <= 10 s sin recargar
 - [ ] 1.40.3 Test: usuario del tenant A no ve host ni incidente del tenant B
 - [ ] 1.40.4 Test: servidor cae y la consola muestra "datos desactualizados" y se recupera
-- [ ] 1.40.5 Test: un owner solicita una entrada de allowlist, un approver distinto la aprueba con TOTP y la política nueva queda publicada; el solicitante no puede autoaprobar; 5 TOTP fallidos bloquean la cuenta
+- [ ] 1.40.5 Test: un owner agrega una entrada de allowlist con TOTP y la política nueva queda publicada y auditada; sin TOTP vigente no cambia nada; 5 TOTP fallidos bloquean la cuenta
 - [ ] 1.40.6 Job de CI e2e (manual o en `main`)
 Tests: los de arriba.
 
@@ -689,7 +645,15 @@ Specs: `host-isolation` "Contención parcial" ("Corte inmediato").
 - [ ] 2.1.5 Estado local `none -> smb_cut` en bbolt
 Tests: `go test -tags=integration ./internal/adapters/windows/wfp/...`.
 
-### PR 2.2 WFP etapa 2: aislamiento total (~390 líneas, depende de: 2.1)
+### PR 2.1b Guardrail de red: `mgmt_ips` y `server_ips` (~150 líneas, depende de: 2.1, 1.4b)
+Meta: un servidor comprometido no puede abrir un hueco en el aislamiento. Solo importa cuando existe el aislamiento.
+Specs: `product-security` "Guardrails del agente" ("Hueco en el aislamiento"); decisión del CISO (agente rechaza `mgmt_ips` más ancha que /24).
+- [ ] 2.1b.1 Test primero: sobres bien firmados con `mgmt_ips` o `server_ips` en `0.0.0.0/0`, más amplios que /24 (IPv4) o /64 (IPv6), o con más de 16 entradas se rechazan enteros; /24 y 16 entradas se aceptan
+- [ ] 2.1b.2 Agregar la regla a `policyguard` (`limits.go`, `validate.go`) y al corpus de 1.5b
+- [ ] 2.1b.3 Extender `FuzzValidate` para la regla
+Tests: `cd contracts/policyguard && go test ./...`.
+
+### PR 2.2 WFP etapa 2: aislamiento total (~390 líneas, depende de: 2.1, 2.1b)
 Meta: F2 a F6 con permit al servidor.
 Specs: `host-isolation` "Aislamiento persistente con canal de consola"; `agent-enrollment` base.
 - [ ] 2.2.1 Test primero (integración): tras aislar, solo `server_ips:443` desde el app-id del agente, loopback y DHCP pasan
@@ -743,7 +707,7 @@ Meta: tablas de comandos, aprobaciones y demás con RLS; retrofit de auditoría 
 Specs: `incident-management` "Auditoría inmutable" (cobertura de los cambios de estado).
 - [ ] 2.6.1 Test primero (integración): cada cambio de estado de un incidente genera una entrada en `audit_log`; el test RLS de 1.11 sigue verde con las tablas nuevas
 - [ ] 2.6.2 Migración `*_e2_schema.sql`: `commands`, `approvals`, `approval_challenges`, `killswitches`, `mobile_devices`, `reports`, `intel_bundles` con RLS donde corresponda
-- [ ] 2.6.3 Auditar los cambios de estado de incidentes (retrofit de 1.18). La etiqueta `protegido` y la allowlist ya se auditan desde 1.20d
+- [ ] 2.6.3 Auditar los cambios de estado de incidentes (retrofit de 1.18). La etiqueta `protegido` y la allowlist ya se auditan desde 1.20b
 Tests: integración; los tests de 1.18 y 1.19 siguen verdes.
 
 ### PR 2.6b Copia externa de la auditoría (C5) (~380 líneas, depende de: 1.11b, 1.9b, 1.17)
@@ -765,6 +729,47 @@ Specs: `product-security` "Copia externa de la auditoría" ("Servidor comprometi
 - [ ] 2.6c.4 Agregar la verificación contra la copia externa al paso 6 de `docs/runbooks/platform-compromise.md`
 Tests: integración con MinIO.
 
+### PR 2.6d `policyguard.Classify`, `DiffHash` y reducciones en el agente (~380 líneas, depende de: 1.4b, 1.5b, 1.8b)
+Meta: función pura que dice qué cambios reducen protección (misma en servidor y agente) y el agente que audita las reducciones que acepta. Entra con la capacidad de respuesta que protege.
+Specs: `product-security` "Cuatro ojos" (qué reduce protección); "Guardrails del agente" ("Reducción aceptada"); design §18.1.
+- [ ] 2.6d.1 Test primero: tabla de §18.1. Reducen: alta o ampliación de allowlist; subir High o Critical; bajar severidad, confianza o tope; acortar `H` o `W`; quitar ubicaciones de canarios; `mode` de enforce a shadow; `auto_enabled` a false; marcar un host `protegido`; agregar `mgmt_ips`. Lo contrario no reduce. Un cambio mixto lista solo las reducciones
+- [ ] 2.6d.2 Crear `contracts/policyguard/classify.go`: `Classify(old, new Policy) []Reduction` con `Reduction{Kind, Detail}`
+- [ ] 2.6d.3 Crear `diff.go`: `Diff(old, new)` legible y `DiffHash(old, new)` determinístico (ata la aprobación de 2.6f)
+- [ ] 2.6d.4 `FuzzClassify`: sin pánico, `Classify(p, p)` vacío, `DiffHash` estable
+- [ ] 2.6d.5 `ApplyPolicy` (1.5b) devuelve `Reductions`; el agente audita `policy_reduction_applied` con versión, diff y `requested_by`/`approved_by`, y lo reporta (encolado sin red); suma el kind al OpenAPI
+- [ ] 2.6d.6 Test: una política con una entrada de allowlist por SHA-256 aprobada por cuatro ojos se acepta y deja la reducción en la auditoría local
+Tests: `cd contracts/policyguard && go test ./...`; `go test ./internal/domain/...` del agente.
+
+### PR 2.6e Cuatro ojos 1/3: solicitudes de cambio y clasificación (~380 líneas, depende de: 2.6, 2.6d, 1.20b, 1.12b, 1.11b)
+Meta: un cambio que reduce protección queda pendiente y sin firmar; uno que solo la aumenta lo firma una persona con TOTP. Reemplaza `SinglePersonGate` por `FourEyesGate`.
+Specs: `product-security` "Cuatro ojos" ("Cambio que aumenta protección", "Falta el segundo aprobador", "Versión base cambiada", "Tenant con un solo usuario elegible"); design §18.1.
+- [ ] 2.6e.1 Test primero: bajar Critical de 95 a 90 con TOTP firma sin segundo aprobador; un cambio con reducciones queda `pending` y no se firma; un tenant con un único owner y sin approver recibe "falta un segundo usuario elegible"; a las 24 h pasa a `expired`; si se publica N+1 antes, pasa a `stale`
+- [ ] 2.6e.2 Migración `*_change_requests.sql`: `change_requests` (`base_version`, `diff`, `diff_hash`, `reductions`, `requested_by`, `status`, `expires_at`, `used_at`) con RLS
+- [ ] 2.6e.3 `FourEyesGate`: `policyguard.Classify` y `DiffHash`, `RequireRecentTOTP` del solicitante, firma directa o `pending`; el segundo usuario elegible puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant (sin atajo por `platform_admin`)
+- [ ] 2.6e.4 `GET /policies/changes` y `GET /policies/changes/{id}` (diff con reducciones resaltadas) y job del worker que vence a las 24 h
+- [ ] 2.6e.5 Activar `FOUR_EYES_ENFORCED=true` y agregar al OpenAPI las rutas y schemas de solicitudes
+- [ ] 2.6e.6 Auditar solicitud, vencimiento y `stale`
+Tests: integración Postgres; unit del servicio con reloj inyectado.
+
+### PR 2.6f Cuatro ojos 2/3: aprobación y firma (~340 líneas, depende de: 2.6e)
+Meta: un SEGUNDO usuario aprueba con TOTP; la aprobación se usa una sola vez y se ata a versión base y diff.
+Specs: `product-security` "Cuatro ojos" ("Allowlist aprobada por un segundo usuario", "Autoaprobación", "Aprobador sin rol", "Aprobación reutilizada").
+- [ ] 2.6f.1 Test primero: un approver distinto con TOTP aprueba y se firma N+1 con `requested_by` y `approved_by`; el mismo usuario (otra sesión o dispositivo) es rechazado y auditado; `analyst` y `viewer` reciben 403 y el pedido sigue pendiente; reenviar la aprobación para otro diff o la misma versión se rechaza y audita
+- [ ] 2.6f.2 `POST /policies/changes/{id}/approve` y `/reject`: `UPDATE ... SET used_at` atómico con `status='pending'`, `base_version` vigente y `diff_hash` igual; rol approver u owner, mismo tenant, distinto del solicitante, TOTP reciente
+- [ ] 2.6f.3 Al aprobar, llamar a `PublishPolicy` (1.20) y auditar a ambos actores en `audit_log`
+- [ ] 2.6f.4 Emitir el evento de dominio `policy_reduction_signed` para el aviso fuera de banda (2.13c)
+- [ ] 2.6f.5 Test de concurrencia: dos aprobaciones simultáneas firman una sola versión
+Tests: integración Postgres.
+
+### PR 2.6g Cuatro ojos 3/3: allowlist, `protegido` y `mgmt_ips` como solicitudes (~250 líneas, depende de: 2.6f, 1.19)
+Meta: las acciones que reducen protección y que en E1 aplicaba una persona pasan al flujo de segunda aprobación; la etiqueta llega al agente recién al aprobarse.
+Specs: `incident-management` "Etiqueta `protegido`" (llega tras el cambio aprobado en E2); `web-console` "Gestión de protegido"; design §18.1 (quien pide: owner, o analyst desde "falso positivo, agregar a allowlist").
+- [ ] 2.6g.1 Test primero: `owner` marca `protegido` y queda pendiente hasta que un approver distinto apruebe; el agente no recibe la etiqueta antes; quitar `protegido` o una entrada de allowlist aumenta protección y lo hace una persona; agregar `mgmt_ips` queda pendiente
+- [ ] 2.6g.2 `PUT /hosts/{id}/protected`, CRUD de `allowlist_entries`, rollback y `POST /policies` (1.20b) pasan por `FourEyesGate`
+- [ ] 2.6g.3 El falso positivo del `analyst` crea un pedido de allowlist prearmado
+- [ ] 2.6g.4 `PUT /hosts/{id}/protected` devuelve 202 con el id del pedido
+Tests: integración con RLS y roles.
+
 ### PR 2.7 Break-glass offline (~380 líneas, depende de: 2.3, 2.6)
 Meta: código HMAC ligado a `host_id + isolation_id`.
 Specs: `host-isolation` "Break-glass offline".
@@ -775,13 +780,13 @@ Specs: `host-isolation` "Break-glass offline".
 - [ ] 2.7.5 Test de laboratorio: host aislado sin red se libera en el momento
 Tests: unit del HMAC; laboratorio.
 
-### PR 2.8 Kill switch en el servidor (~350 líneas, depende de: 2.6, 1.12b)
+### PR 2.8 Kill switch en el servidor (~350 líneas, depende de: 2.6, 1.12b, 2.6e)
 Meta: epoch firmado, broadcast, confirmación y alerta a los 60 s.
 Specs: `host-isolation` "Kill switch" (en servidor); `web-console` "Kill switch activado".
 - [ ] 2.8.1 Test primero: activar sube `killswitch_epoch`, publica `ctl.broadcast` firmado en cuentas afectadas (global = todas) y audita; lo activa una sola persona con TOTP, sin segundo aprobador
 - [ ] 2.8.2 Handlers `POST /killswitch` con scope global, tenant u host (`RequireRecentTOTP` de 1.12b, `platform_admin` para global); emite el evento de dominio `killswitch_activated` para el aviso de E2 (2.17b)
 - [ ] 2.8.3 Heartbeat devuelve epoch nuevo; marca confirmados y alerta a los que no confirman en 60 s
-- [ ] 2.8.4 Permitir `auto_response_enabled` por tenant (quita el rechazo de 1.20.5) con advertencia si no hay contacto secundario
+- [ ] 2.8.4 Permitir `auto_response_enabled` por tenant (quita el rechazo de 1.20.5) solo si `FOUR_EYES_ENFORCED=true` (2.6e) y con advertencia si no hay contacto secundario
 Tests: integración con NATS y Postgres.
 
 ### PR 2.9 Kill switch en el agente (~250 líneas, depende de: 2.5, 2.8)
@@ -794,6 +799,27 @@ Specs: `host-isolation` "Kill switch con host aislado", "Agente sin conexión du
 Tests: unit y laboratorio.
 
 ## 9. Aprobación humana
+
+### PR 2.9b Rotación de la clave de tenant y re-enrolamiento (~380 líneas, depende de: 1.15, 1.29, 1.13b)
+Meta: reemplazar la clave de firma de un tenant, de rutina o por compromiso. Importa desde que la clave firma órdenes de aislamiento.
+Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Simulacro de clave de tenant filtrada"); design §18.9 punto 2.
+- [ ] 2.9b.1 Test primero: tras `rotate-key --compromised` y el re-enrolamiento, el agente rechaza un sobre firmado con la clave vieja; la rotación de rutina (`kind=key_rotation` firmada por la clave vigente) se acepta y fija la nueva
+- [ ] 2.9b.2 `shieldd tenant rotate-key [--compromised]`: genera la clave nueva y, con `--compromised`, revoca la vieja sin firmar nada con ella
+- [ ] 2.9b.3 Sobre `kind=key_rotation` firmado por la clave vigente (rotación de rutina), con `seq`
+- [ ] 2.9b.4 Agente: aceptar `key_rotation`; `shield-agent enroll --force` con un token nuevo reemplaza la clave fijada del tenant y los certificados
+- [ ] 2.9b.5 Revocar los certificados de agente emitidos bajo la clave comprometida
+- [ ] 2.9b.6 Auditar en servidor y en la auditoría local (1.8b)
+Tests: integración server + agente con fakes; flujo en Linux.
+
+### PR 2.9c Rotación de CA emisora y simulacro de compromiso (~330 líneas, depende de: 2.9b, 1.34b, 1.36, 2.7)
+Meta: respuesta ensayada antes del primer cliente pago.
+Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Simulacro de clave de tenant filtrada"); design §18.9.
+- [ ] 2.9c.1 Test primero (integración): durante la rotación de CA emisora, agentes con certificado de la CA vieja y de la nueva conectan; con `--compromised` el de la vieja se rechaza
+- [ ] 2.9c.2 `shieldd pki rotate-issuer [--compromised]`: emite una CA emisora nueva desde la raíz offline; Caddy confía en ambas durante la transición
+- [ ] 2.9c.3 Escenario `lab/Invoke-LabScenario.ps1 -Scenario key-compromise`: clave de tenant "filtrada", re-enrolamiento de los agentes, rechazo de sobres con la clave vieja, duración registrada; incluye el paso de hosts aislados con break-glass (2.7)
+- [ ] 2.9c.4 Quitar de `docs/runbooks/platform-compromise.md` las marcas "disponible desde ..." y agregar la verificación de la auditoría local y de la copia externa (C5, 2.6c)
+- [ ] 2.9c.5 Registrar el simulacro en el PR (requisito antes del primer cliente pago)
+Tests: integración con PKI; simulacro de laboratorio registrado.
 
 ### PR 2.10 Dispositivos y challenge (~390 líneas, depende de: 2.6, 1.12)
 Meta: registro de dispositivo P-256 y challenge de un solo uso.
@@ -843,11 +869,11 @@ Specs: `product-security` "Aviso fuera de banda" ("Relay SMTP caído"; sin enlac
 - [ ] 2.13b.5 `GET /notices?status=failed` para la consola
 Tests: unit con servidor SMTP falso; integración del worker.
 
-### PR 2.13c Disparadores del aviso: políticas, owners y dispositivos (C3) (~300 líneas, depende de: 2.13b, 1.20c, 1.12b, 2.10)
+### PR 2.13c Disparadores del aviso: políticas, owners y dispositivos (C3) (~300 líneas, depende de: 2.13b, 2.6f, 1.12b, 2.10)
 Meta: un email a TODOS los owners activos, sin importar la sesión que hizo el cambio.
 Specs: `product-security` "Aviso fuera de banda" ("Sesión secuestrada reduce protección", "Cambio del email de un owner", "Dispositivo móvil registrado"); decisión C3.
 - [ ] 2.13c.1 Test primero: una versión firmada con reducciones avisa a ambos owners en <= 5 min; el cambio del email de un owner avisa a la dirección anterior y a los demás; el registro de un dispositivo móvil (C3) avisa a todos los owners aunque haya pasado login y TOTP; si el relay cae, la acción se completa igual
-- [ ] 2.13c.2 Suscribirse a los eventos `policy_reduction_signed` (1.20c), `owner_changed` (1.12b) y `device_registered` (2.10)
+- [ ] 2.13c.2 Suscribirse a los eventos `policy_reduction_signed` (2.6f), `owner_changed` (1.12b) y `device_registered` (2.10)
 - [ ] 2.13c.3 Capturar el email anterior antes de aplicar el cambio
 - [ ] 2.13c.4 Auditar cada aviso (enviado o fallido)
 Tests: integración con SMTP falso y reloj acelerado.
@@ -887,6 +913,16 @@ Specs: `web-console` "Kill switch activado"; `mobile-approval` "Registro y revoc
 - [ ] 2.17.3 Pantallas de dispositivos (revocar) y de contactos primario y secundario
 - [ ] 2.17.4 Advertencia al activar auto-aislamiento sin secundario
 Tests: Vitest; e2e Playwright de kill switch.
+
+### PR 2.17c Web E2: cambios pendientes y aprobación (~300 líneas, depende de: 1.39, 2.6f, 1.18b)
+Meta: el segundo aprobador ve el diff, las reducciones resaltadas y aprueba con TOTP.
+Specs: `product-security` "Cuatro ojos" (vista); `web-console` "Gestión de protegido" (la marca queda pendiente).
+- [ ] 2.17c.1 Test primero: un aprobador distinto ve el diff con reducciones resaltadas y aprueba con TOTP; el solicitante no ve el botón de aprobar; un pedido `stale` o `expired` no se aprueba y ofrece "rehacer"; un tenant con un único usuario elegible muestra el aviso
+- [ ] 2.17c.2 Pantalla "Cambios pendientes" (lista, detalle, diff, aprobar o rechazar con diálogo de TOTP)
+- [ ] 2.17c.3 Aviso de onboarding: "se necesitan dos usuarios elegibles para reducir protección"
+- [ ] 2.17c.4 "Marcar protegido" y allowlist muestran "pendiente de segunda aprobación"
+- [ ] 2.17c.5 E2E Playwright: solicitar, aprobar con otro usuario y ver la política publicada
+Tests: Vitest con mock del contrato; Playwright.
 
 ### PR 2.17b Disparadores del aviso: kill switch y liberación (~250 líneas, depende de: 2.13b, 2.8, 2.16)
 Meta: las acciones de emergencia las hace una persona, pero siempre avisan fuera de banda; una falla de envío se ve en la consola.
@@ -966,7 +1002,7 @@ Specs: `host-isolation` "Sin servidor"; criterios de éxito del proposal.
 - [ ] 2.24.4 Guía de paso a enforce por tenant (criterio de FP cumplido, hosts no críticos primero)
 - [ ] 2.24.5 Test de reporte base <= 60 s tras aislar en laboratorio
 - [ ] 2.24.6 Calibrar con los datos de sombra los valores INICIALES de `policyguard` (High 60 a 85, Critical 85 a 98, topes, decaimiento) y registrar el ajuste; si cambian, entran con un instalador nuevo (design §18.6)
-- [ ] 2.24.7 Repasar la lista "Gates antes de vender" del proposal (pentest, legal, OV/EV, feed, passkeys C4, copia externa de auditoría C5) y dejar el estado de cada una
+- [ ] 2.24.7 Repasar la lista "Gates antes de vender" del proposal (pentest, legal, OV/EV, feed, passkeys C4, copia externa de auditoría C5) y dejar el estado de cada una; confirmar que el simulacro de 2.9c está registrado
 Tests: corridas registradas en el PR.
 
 ---
@@ -979,9 +1015,8 @@ Tests: corridas registradas en el PR.
 | 1.1b | 1.1a (se mergea antes que todo lo demás) |
 | 1.2, 1.3, 1.4b, 1.9 | 1.1b |
 | 1.4 | 1.3 |
-| 1.4c | 1.4b |
 | 1.5 | 1.3 |
-| 1.5b | 1.5, 1.4b, 1.4c |
+| 1.5b | 1.5, 1.4b |
 | 1.6 | 1.4, 1.5b |
 | 1.7, 1.8 | 1.6 |
 | 1.8b | 1.8, 1.5b |
@@ -999,9 +1034,7 @@ Tests: corridas registradas en el PR.
 | 1.18b | 1.16, 1.11b, 1.8b |
 | 1.19 | 1.18 |
 | 1.20 | 1.17, 1.19, 1.4b, 1.11b |
-| 1.20b | 1.20, 1.4c, 1.12b, 1.11b |
-| 1.20c | 1.20b |
-| 1.20d | 1.20c, 1.19 |
+| 1.20b | 1.20, 1.12b, 1.11b |
 | 1.21 | 1.6 |
 | 1.22 | 1.21 |
 | 1.23, 1.24, 1.25, 1.28 | 1.6 y 1.22 |
@@ -1016,25 +1049,33 @@ Tests: corridas registradas en el PR.
 | 1.34 | 1.9, 1.9b, 1.15 |
 | 1.34b | 1.34, 1.13b |
 | 1.35 | 1.33, 1.34 |
-| 1.35b | 1.15, 1.29, 1.13b |
-| 1.35c | 1.35b, 1.34b, 1.36 |
+| 1.35b | 1.34b, 1.13b |
 | 1.36b | 1.36, 1.33b |
 | 1.37 | 1.2, 1.12b |
-| 1.38 | 1.19, 1.20d, 1.37 |
-| 1.39 | 1.38, 1.20d |
-| 1.39b | 1.39, 1.20c, 1.18b, 1.12b |
+| 1.38 | 1.19, 1.20b, 1.37 |
+| 1.39 | 1.38, 1.20b |
+| 1.39b | 1.39, 1.18b, 1.12b |
 | 1.40 | 1.34, 1.39b |
+| 2.1b | 2.1, 1.4b |
+| 2.2 | 2.1, 2.1b |
 | 2.5 | 1.30, 2.3, 1.8b |
 | 2.5b | 2.5, 1.8b |
 | 2.6 | 1.18, 1.13, 1.11b |
 | 2.6b | 1.11b, 1.9b, 1.17 |
 | 2.6c | 2.6b |
-| 2.8 | 2.6, 1.12b |
+| 2.6d | 1.4b, 1.5b, 1.8b |
+| 2.6e | 2.6, 2.6d, 1.20b, 1.12b, 1.11b |
+| 2.6f | 2.6e |
+| 2.6g | 2.6f, 1.19 |
+| 2.8 | 2.6, 1.12b, 2.6e |
+| 2.9b | 1.15, 1.29, 1.13b |
+| 2.9c | 2.9b, 1.34b, 1.36, 2.7 |
 | 2.11 | 2.10, 2.5, 2.5b |
 | 2.13b | 2.13, 1.9b |
-| 2.13c | 2.13b, 1.20c, 1.12b, 2.10 |
+| 2.13c | 2.13b, 2.6f, 1.12b, 2.10 |
 | 2.16 | 1.39b, 2.6, 2.6c, 2.11 |
 | 2.17b | 2.13b, 2.8, 2.16 |
+| 2.17c | 1.39, 2.6f, 1.18b |
 | 2.18 | 2.11, 1.18, 2.13b |
 | 2.24 | 2.4, 2.5b, 2.7, 2.9, 2.18, 2.22 |
 | Resto de E2 | ver cada slice |
@@ -1043,14 +1084,15 @@ Tests: corridas registradas en el PR.
 
 | Riesgo | Efecto | Mitigación |
 |--------|--------|-----------|
-| 90 PRs en cadena con muchas pistas | Cuello de botella de revisión y rebases | `stacked-to-main` con PR tracker en borrador y pistas A, B, D, E en paralelo; `auto-chain` aplica un slice autónomo por vez |
+| 94 PRs en cadena con muchas pistas | Cuello de botella de revisión y rebases | `stacked-to-main` con PR tracker en borrador y pistas A, B, D, E en paralelo; `auto-chain` aplica un slice autónomo por vez |
 | 1.2 depende de generadores [NV licencias] y del tamaño del generado | Puede pasar de 400 líneas | `linguist-generated`; si el lead no lo acepta, subir a `size:exception` solo para ese PR |
 | Hallazgos [NV] (ETW, WFP, NATS por wss) | Pueden cambiar el diseño de 1.14, 1.22, 2.1 a 2.3 | Cada PR lleva su tarea de resolución y, si rompe el diseño, vuelve a `sdd-design` |
 | Retrofit de auditoría (2.6.3) toca 1.18 | Cambios en código ya mergeado | `audit_log` ya existe desde 1.11b; el retrofit es solo de incidentes y los tests de 1.18 deben seguir verdes |
 | Tamaño real de ETW (600 a 900 líneas) | 1.21 y 1.22 podrían exceder | Ya están cortados en dos; si hace falta, se parte `kernelprocess.go` a un tercero |
+| En E1 un solo usuario con sesión robada puede cambiar allowlist o `protegido` | Distorsiona las métricas del piloto, sin efecto de respuesta (solo sombra) | Decisión del CISO: una persona + TOTP + auditoría; cuatro ojos entra con 2.6e a 2.6g, y 2.8.4 exige `FOUR_EYES_ENFORCED=true` antes de habilitar auto-respuesta |
+| Cambiar de `SinglePersonGate` a `FourEyesGate` (2.6e) toca endpoints de 1.20b | Cambio de contrato (202 con id de pedido) | La interfaz `ChangeGate` aísla el cambio; la web de 1.38 y 1.39 se ajusta en 2.17c |
 | Límites numéricos de `policyguard` mal calibrados | Rechazos de políticas legítimas o límites flojos | Son INICIALES (decisión del CISO): se calibran en sombra (2.24.6); un cambio exige instalador nuevo (§18.6) |
 | El CI de seguridad bloquea todo desde 1.1b (falsos positivos de `gosec`, ruido de `govulncheck`) | Frena la cadena | Convención `#nosec Gxxx -- motivo` revisada por humano; `govulncheck` solo falla en alcanzables |
 | Sin branch protection en el plan gratuito (SC-7) | Un push directo a `main` esquiva el CI | Convención de mergear solo con CI verde y revisión humana (1.1b.7); evaluar el plan pago antes de vender |
 | La regla C1 (evidencia local >= Medium en 24 h) rechaza un aislamiento legítimo | Un analista no puede aislar un host sin evidencia | Decisión del CISO: queda fuera del MVP; usar el firewall del cliente; se revisa con C2 |
-| Nivel "Medium (40)" no está definido en la spec `risk-scoring` | Ambigüedad entre agente y servidor | Se fija como constante embebida en `host-isolation` y 2.5b; considerar un delta de `risk-scoring` |
 | Gates antes de vender (pentest, legal, OV/EV, feed, C4, C5) | Bloquean el primer cliente pago | No son código: se repasan en 2.24.7 |

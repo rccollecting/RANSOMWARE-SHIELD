@@ -14,6 +14,20 @@ Fecha: 2026-12-08. Cambio: `mvp-detect-and-isolate`. Dueño: CISO. Método: STRI
 | 4 | Atacante con SYSTEM en el endpoint neutraliza el agente antes de cifrar | Ese host queda sin protección | Watchdog, DACL del servicio, WFP persistente, sesión ETW recreada, heartbeat perdido como señal del servidor, Defender como señal | **Alto**: sin PPL/ELAM, SYSTEM gana (límite aceptado del MVP) |
 | 5 | Cadena de suministro: dependencia, acción de CI o clave de firma comprometida distribuye código malicioso como si fuera nuestro agente | Código como SYSTEM en todos los clientes | Acciones fijadas por SHA, Dependabot, `govulncheck`, `gosec`, `gitleaks`, `pnpm audit`, SBOM, clave de firma en token fuera de las máquinas de desarrollo, sin auto-update remoto | **Medio**: sin branch protection en el plan gratuito |
 
+## Activación por entrega
+
+Principio del CISO: "cada control viaja con la capacidad que protege". Entrega 1 es solo modo sombra: el agente observa y nunca aísla, mata ni contiene.
+
+| Amenaza | Activa desde | Por qué |
+|---|---|---|
+| Top 1 y Top 2 (plataforma convertida en arma: apagar la protección o aislar la flota) | E2 | En E1 no hay acción de respuesta: una política maliciosa solo cambia lo que "habría" pasado. Controles de E2: cuatro ojos, guardrails de red, C1, aviso por email, C3, C5, rotación de claves |
+| AG-4 (política firmada maliciosa), parcial | E1 (límites numéricos) y E2 (`mgmt_ips`, reducciones) | Los límites numéricos protegen la calidad de la detección ya en sombra |
+| CP-2, CP-8, MOB-5 | E2 | Dependen de cuatro ojos, aviso por email y dispositivos móviles |
+| CP-4 (auditoría), copia externa C5 | E2 | La auditoría base es E1; la copia externa protege cuando hay respuesta que reconstruir |
+| Top 3, 4 y 5 (credenciales, SYSTEM en el endpoint, cadena de suministro) | E1 | No dependen de la capacidad de respuesta: TOTP, bloqueo, CI seguro, secretos por archivo, `SECURITY.md` |
+
+En E1 allowlist y `protegido` los cambia una persona con TOTP y auditoría.
+
 ## Fronteras de confianza
 
 ```mermaid

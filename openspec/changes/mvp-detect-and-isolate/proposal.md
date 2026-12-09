@@ -40,7 +40,7 @@ Las PyMEs sin SOC 24/7 se enteran del ransomware con todo cifrado: el cifrado ta
 - `mobile-approval` (E2): push, challenge firmado, escalamiento
 - `incident-reporting` (E2): plantilla + narrativa LLM opcional
 - `threat-intel-feed` (E2): descarga diaria de hashes de abuse.ch, distribución versionada a los agentes, coincidencia de hash como señal
-- `product-security` (E1 base, E2 aviso fuera de banda y acciones de emergencia): cuatro ojos para cambios que reducen protección, guardrails en el agente, sin auto-update remoto, secretos por archivo, consola restringible por red, CI seguro, `SECURITY.md` y runbook de compromiso, `ransim` solo para laboratorio. TOTP para todos los roles y bloqueo de login quedan en `tenant-management`; canarios fuera de carpetas sincronizadas, en `endpoint-detection`
+- `product-security` (E1 línea base; E2 los controles de la capacidad de respuesta: cuatro ojos, `mgmt_ips`, evidencia local, aviso fuera de banda, C3, C5; principio "cada control viaja con la capacidad que protege"): cuatro ojos (E2) para cambios que reducen protección, guardrails en el agente (límites numéricos en E1), sin auto-update remoto, secretos por archivo, consola restringible por red, CI seguro, `SECURITY.md` y runbook de compromiso, `ransim` solo para laboratorio. TOTP para todos los roles y bloqueo de login quedan en `tenant-management`; canarios fuera de carpetas sincronizadas, en `endpoint-detection`
 
 ### Modified Capabilities
 None (greenfield).
@@ -114,7 +114,8 @@ No son tareas de código: bloquean el primer cliente pago.
 - [ ] E1: evento visible en web <= 10 s; test RLS: un tenant nunca ve datos de otro
 - [ ] E1: servidor levantado desde `.env.example` en Linux limpio en < 30 min
 - [ ] E1: el agente rechaza el 100% de los sobres de prueba bien firmados que violan los guardrails (allowlist por ruta, canarios apagados, umbrales o topes fuera de rango)
-- [ ] E1: ninguna política que reduce protección se firma sin un segundo aprobador; el CI corre `govulncheck`, `gosec`, `gitleaks` y `pnpm audit` desde el primer PR
+- [ ] E2: ninguna política que reduce protección se firma sin un segundo aprobador, y `auto_response_enabled` exige los cuatro ojos activos
+- [ ] E1: el CI corre `govulncheck`, `gosec`, `gitleaks` y `pnpm audit` desde el primer PR
 - [ ] E2: primera escritura a canario → aislamiento efectivo <= 5 s (p95), también sin servidor
 - [ ] E2: aislamiento sobrevive reinicio y kill del agente; canal de consola sigue abierto
 - [ ] E2: reporte base <= 60 s del aislamiento, sin LLM
@@ -124,9 +125,9 @@ No son tareas de código: bloquean el primer cliente pago.
 
 | Entrega | Líneas | PRs de <= 400 |
 |---|---|---|
-| 1 | 10.000 a 13.500 | 28 a 34 |
-| 2 | 7.000 a 9.500 | 18 a 24 |
+| 1 | 18.500 a 19.500 | 56 |
+| 2 | 12.000 a 13.000 | 38 |
 
-Incluye `product-security`: en E1 suma cuatro ojos, `policyguard`, bloqueo de login y CI de seguridad; en E2, el aviso por email.
+Incluye `product-security`: en E1 suma límites de `policyguard`, bloqueo de login, secretos por archivo y CI de seguridad; en E2, cuatro ojos, guardrail de red, evidencia local, aviso por email, copia externa de auditoría y rotación de claves. Cifras de `tasks.md` (94 slices).
 
 Muy por encima de 400 líneas: PRs encadenados con `auto-chain` y `stacked-to-main` (decisión del CISO, sin decisión pendiente).

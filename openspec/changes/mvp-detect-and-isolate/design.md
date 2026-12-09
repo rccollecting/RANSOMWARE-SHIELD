@@ -665,19 +665,22 @@ Sin verificar [NV]:
 
 ## 18. Seguridad del producto
 
-Decisiones del CISO del 2026-12-08. Modelo de amenazas en `docs/security/threat-model.md`. Premisa: el plano de control es un objetivo de alto valor; la amenaza principal es usarlo para apagar la protección de toda la flota o para aislar todos los hosts.
+Decisiones del CISO del 2026-12-08. Modelo de amenazas en `docs/security/threat-model.md`. Principio del CISO: "cada control viaja con la capacidad que protege". E1 es solo sombra (el agente no aísla, mata ni contiene), así que las amenazas de plataforma convertida en arma se activan en E2 y sus controles específicos entran con E2. Premisa: el plano de control es un objetivo de alto valor; la amenaza principal es usarlo para apagar la protección de toda la flota o para aislar todos los hosts.
 
 | Control | Contra qué | Entrega |
 |---|---|---|
-| Cuatro ojos (§18.1) | sesión robada, insider | E1 |
-| Guardrails del agente (§18.2) | servidor comprometido | E1 |
+| Una persona + TOTP + auditoría para allowlist y `protegido` (§18.1) | cambios en sombra: solo mueven lo que "habría" pasado | E1 |
+| Cuatro ojos y clasificador de reducciones (§18.1) | sesión robada, insider | E2 |
+| Guardrails del agente: límites numéricos, canarios, allowlist (§18.2) | servidor comprometido | E1 |
+| Guardrails del agente: `mgmt_ips`, `server_ips`, reducciones aceptadas (§18.2) | servidor comprometido | E2 |
 | Aviso fuera de banda (§18.3) | sesión robada que nadie ve | E2 |
 | TOTP para todos, bloqueo, consola restringible (§18.4) | robo de credenciales | E1 |
 | Secretos por archivo (§18.5) | robo de la master key | E1 |
 | Sin auto-update remoto (§18.6) | ejecución remota en la flota | E1 |
 | CI seguro (§18.7) | cadena de suministro | E1 |
 | `ransim` aislado (§18.8) | simulador filtrado al producto | E1 |
-| Runbook de compromiso y `SECURITY.md` (§18.9) | respuesta | E1 |
+| `SECURITY.md` y runbook de compromiso como documento (§18.9) | respuesta | E1 |
+| Rotación de claves y simulacro de compromiso (§18.9) | respuesta | E2 |
 | Evidencia local para `isolate` (C1, §18.2) | servidor que aísla una flota sana | E2 |
 | Copia externa de la auditoría (C5, §18.3) | RCE que reescribe la auditoría | E2 |
 
@@ -734,6 +737,7 @@ sequenceDiagram
     end
 ```
 
+- **Entrega**: en E1 (sombra) allowlist y `protegido` los cambia una persona con TOTP, auditada (`SinglePersonGate`); en E2 entra `FourEyesGate` y `policyguard.Classify`, y el servidor exige `FOUR_EYES_ENFORCED=true` para permitir `auto_response_enabled`.
 - El pedido se ata a `base_version` + `diff_hash` y se usa una sola vez. Si se publica otra versión antes, queda `stale` y se rehace.
 - Quien pide: owner, o analyst desde "falso positivo, agregar a allowlist". Quien aprueba: approver u owner, distinto. Los dos con re-auth TOTP.
 - Un tenant necesita al menos dos usuarios elegibles para reducir protección. El segundo puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant. La web lo avisa en el onboarding. No hay atajo por `platform_admin`.
