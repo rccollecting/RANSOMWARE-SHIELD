@@ -199,7 +199,11 @@ func (e *Enroller) post(ctx context.Context, body []byte, pins [][]byte) (*contr
 	if maxWait <= 0 {
 		maxWait = defaultEnrollMaxWait
 	}
-	client := enrollClient(pins)
+	u, err := url.Parse(e.Cfg.ServerURL)
+	if err != nil || u.Hostname() == "" {
+		return nil, fmt.Errorf("enroll: bad server url")
+	}
+	client := enrollClient(u.Hostname(), pins)
 	endpoint := strings.TrimRight(e.Cfg.ServerURL, "/") + "/agent/enroll"
 	var last error
 	for i := 1; i <= attempts; i++ {
@@ -354,12 +358,14 @@ func (e *Enroller) spendToken() {
 // hostname are verified. With pins, verifyPinned runs instead of the default
 // verification. Redirects are never followed: the token must reach only the
 // configured server.
-func enrollClient(pins [][]byte) *http.Client {
+func enrollClient(host string, pins [][]byte) *http.Client {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if len(pins) > 0 {
 		cfg.InsecureSkipVerify = true //nolint:gosec // VerifyConnection replaces the default verification
 		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
-			return verifyPinned(cs.PeerCertificates, cs.ServerName, pins, time.Now())
+			// The expected host comes from SERVER_URL: cs.ServerName is empty for IP
+			// addresses (SNI never carries IPs), which would skip the host check.
+			return verifyPinned(cs.PeerCertificates, host, pins, time.Now())
 		}
 	}
 	return &http.Client{
@@ -386,6 +392,10 @@ func verifyPinned(chain []*x509.Certificate, host string, pins [][]byte, now tim
 	}
 	if len(chain) == 0 || anchors == 0 {
 		return ErrPinMismatch
+	}
+	if host == "" {
+		// x509 skips the host check when DNSName is empty: fail closed.
+		return fmt.Errorf("%w: empty server name", ErrServerIdentity)
 	}
 	_, err := chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: inter, DNSName: host,
 		CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
