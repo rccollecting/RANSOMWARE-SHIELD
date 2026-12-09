@@ -51,3 +51,21 @@ type EventSink interface {
 type Clock interface {
 	Now() time.Time
 }
+
+// AuditEntry is one record of the local audit log. Entries form a hash chain:
+// Hash covers the entry and PrevHash, so any edit or removal is detectable.
+type AuditEntry struct {
+	Seq      uint64            `json:"seq"`
+	ID       string            `json:"id"`
+	At       time.Time         `json:"at"`
+	Kind     string            `json:"kind"`
+	Detail   map[string]string `json:"detail,omitempty"`
+	PrevHash string            `json:"prev_hash"`
+	Hash     string            `json:"hash"`
+}
+
+// AuditLog is the append-only local audit (break-glass, tamper, policy
+// rejections and reductions). It has no way to delete or edit entries.
+type AuditLog interface {
+	Append(kind string, detail map[string]string) (AuditEntry, error)
+}

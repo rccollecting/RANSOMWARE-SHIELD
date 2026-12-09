@@ -31,7 +31,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bucketOutbox, bucketOutboxID, bucketPolicy, bucketState, bucketIdentity} {
+		for _, b := range [][]byte{bucketOutbox, bucketOutboxID, bucketPolicy, bucketState, bucketIdentity, bucketAudit, bucketAuditMeta} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}

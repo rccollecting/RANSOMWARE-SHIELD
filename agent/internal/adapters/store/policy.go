@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -27,6 +28,28 @@ type PolicyStore struct {
 	clock   ports.Clock
 	current domain.PolicyDoc
 	seq     int64
+	audit   ports.AuditLog
+}
+
+// SetAudit wires the local audit log used for rejections.
+func (p *PolicyStore) SetAudit(a ports.AuditLog) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.audit = a
+}
+
+// auditRejection records a refused policy locally (and, through the audit
+// outbox subject, for upload). Audit failures never mask the rejection.
+func (p *PolicyStore) auditRejection(res domain.Result) {
+	if p.audit == nil {
+		return
+	}
+	if !errors.Is(res.Err, domain.ErrGuardrail) {
+		return
+	}
+	for _, v := range res.Violations {
+		_, _ = p.audit.Append("policy_rejected_guardrail", map[string]string{"rule": v.Rule, "detail": v.Detail})
+	}
 }
 
 // NewPolicyStore loads the cached envelope, re-verified against trust. If
@@ -91,6 +114,7 @@ func (p *PolicyStore) Apply(envelope []byte) error {
 	defer p.mu.Unlock()
 	res := domain.ApplyPolicy(envelope, p.trust, p.clock.Now(), p.current, p.seq)
 	if !res.Accepted {
+		p.auditRejection(res)
 		if len(res.Violations) > 0 {
 			return fmt.Errorf("%w: %v", res.Err, res.Violations)
 		}

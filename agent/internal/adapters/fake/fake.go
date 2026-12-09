@@ -201,6 +201,14 @@ type PolicyStore struct {
 	current domain.PolicyDoc
 	seq     int64
 	now     time.Time
+	audit   ports.AuditLog
+}
+
+// SetAudit wires an audit log that records guardrail rejections.
+func (p *PolicyStore) SetAudit(a ports.AuditLog) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.audit = a
 }
 
 // NewPolicyStore returns a store holding initial and pinned to trust.
@@ -239,6 +247,11 @@ func (p *PolicyStore) Apply(envelope []byte) error {
 	}
 	res := domain.ApplyPolicy(envelope, p.trust, now, p.current, p.seq)
 	if !res.Accepted {
+		if p.audit != nil {
+			for _, v := range res.Violations {
+				_, _ = p.audit.Append("policy_rejected_guardrail", map[string]string{"rule": v.Rule, "detail": v.Detail})
+			}
+		}
 		if len(res.Violations) > 0 {
 			return fmt.Errorf("%w: %v", res.Err, res.Violations)
 		}
