@@ -12,7 +12,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
 
-	"ransomware-shield/server/internal/testutil"
+	"ransomware-shield/server/internal/testutil/natstest"
 )
 
 const (
@@ -124,11 +124,11 @@ func startFabric(t *testing.T) *fabric {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := map[string][]byte{testutil.NATSConfigPath: conf}
+	files := map[string][]byte{natstest.NATSConfigPath: conf}
 	for name, content := range rendered {
 		files[authFolder+name] = content
 	}
-	f := &fabric{url: testutil.StartNATS(t, files), opCtx: op}
+	f := &fabric{url: natstest.StartNATS(t, files), opCtx: op}
 
 	// Register the accounts at runtime through the system account, exactly as
 	// the control plane does when a tenant is created.
