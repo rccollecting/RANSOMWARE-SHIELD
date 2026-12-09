@@ -24,6 +24,22 @@ El agente MUST colocar archivos canario en ubicaciones monitoreadas y MUST emiti
 - WHEN un proceso no allowlisted lo borra o lo renombra
 - THEN se emite la señal y el agente vuelve a desplegar el canario
 
+### Requirement: Canarios fuera de carpetas sincronizadas con la nube [E1]
+
+El agente MUST NOT colocar canarios dentro de carpetas sincronizadas con servicios en la nube (OneDrive, Google Drive, Dropbox). MUST detectarlas, omitirlas, usar una ubicación alternativa no sincronizada y reportar las ubicaciones omitidas. Si una carpeta pasa a sincronizarse después, el agente MUST retirar su canario sin emitir señal.
+
+#### Scenario: Documentos redirigido a OneDrive
+
+- GIVEN un perfil con Documentos y Escritorio dentro de OneDrive
+- WHEN el agente despliega canarios
+- THEN no coloca ninguno ahí, coloca uno en la raíz del perfil y reporta las ubicaciones omitidas
+
+#### Scenario: Sincronización activada después
+
+- GIVEN un canario ya desplegado en Documentos
+- WHEN el usuario empieza a sincronizar esa carpeta con Dropbox
+- THEN en el siguiente escaneo el agente retira el canario sin emitir señal y reporta el cambio
+
 ### Requirement: Telemetría de actividad de archivos [E1]
 
 El agente MUST observar actividad de archivos por proceso (renombrados masivos, cambios de extensión, escrituras de alto volumen) y MUST emitir señales de comportamiento tipo ransomware.

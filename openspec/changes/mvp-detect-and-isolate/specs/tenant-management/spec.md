@@ -52,13 +52,31 @@ Los eventos de un agente MUST atribuirse al tenant de su certificado, no a lo qu
 
 ### Requirement: Autenticación de usuarios [E1]
 
-El acceso web MUST requerir autenticación. Las sesiones MUST expirar y poder revocarse.
+El acceso web y mobile MUST requerir contraseña y TOTP para TODOS los roles, incluido `platform_admin`. Las sesiones MUST expirar y poder revocarse. El login MUST limitar intentos por IP y por cuenta, y MUST bloquear la cuenta en forma temporal tras fallos consecutivos. Cada bloqueo MUST auditarse.
 
 #### Scenario: Usuario desactivado
 
 - GIVEN un usuario con sesión abierta
 - WHEN un administrador lo desactiva
 - THEN su siguiente solicitud es rechazada
+
+#### Scenario: Primer login sin TOTP
+
+- GIVEN un usuario de rol lectura recién creado
+- WHEN inicia sesión por primera vez
+- THEN debe enrolar TOTP antes de ver cualquier dato
+
+#### Scenario: Fuerza bruta sobre una cuenta
+
+- GIVEN una cuenta activa
+- WHEN recibe 5 intentos fallidos seguidos, de contraseña o de TOTP
+- THEN queda bloqueada 15 min, se audita y otro owner puede desbloquearla antes
+
+#### Scenario: Muchas cuentas desde una IP
+
+- GIVEN una IP que prueba credenciales de distintas cuentas
+- WHEN supera el límite de intentos por minuto
+- THEN recibe "demasiados intentos" sin que se evalúen las credenciales
 
 ### Requirement: Contactos de aprobación por tenant [E2]
 

@@ -29,3 +29,4 @@ openspec/              Especificaciones y cambios (SDD)
 
 - Este repositorio debe ser **privado**.
 - Nunca subir secretos, capturas de red (`.pcap`) ni muestras de malware: están bloqueados en `.gitignore`.
+- Para reportar vulnerabilidades, ver [`SECURITY.md`](SECURITY.md). Modelo de amenazas en [`docs/security/threat-model.md`](docs/security/threat-model.md).

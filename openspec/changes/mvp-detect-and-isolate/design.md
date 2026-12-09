@@ -1,6 +1,6 @@
 # Design: MVP detectar y aislar (`mvp-detect-and-isolate`)
 
-Fecha: 2026-12-08. Entradas: `proposal.md`, `exploration.md`, `openspec/config.yaml`.
+Fecha: 2026-12-08. Entradas: `proposal.md`, `exploration.md`, `openspec/config.yaml` y decisiones del CISO del mismo día (§18).
 Leyenda: [V] verificado hoy en fuente web (ver §16). [NV] sin verificar: confirmar antes o durante la implementación.
 
 ## 0. La respuesta primero
@@ -17,6 +17,7 @@ Leyenda: [V] verificado hoy en fuente web (ver §16). [NV] sin verificar: confir
 | Humano en el circuito | Aprobación móvil con challenge de un solo uso, firmado con clave P-256 atada a biometría. El timeout escala, nunca aísla |
 | Reporte | Plantilla inmediata. Narrativa Claude asíncrona, opt-in, sin herramientas, salida JSON con esquema, modelo configurable (default `claude-opus-5-5`) |
 | Tests | `go test` (unit en cualquier SO, integración Windows con tag), testcontainers para Postgres y NATS, Vitest, Jest, Playwright, laboratorio Hyper-V con simulador propio `ransim` |
+| Seguridad del producto | El servidor es un objetivo: cuatro ojos para cambios que reducen protección, guardrails embebidos en el agente, aviso por email fuera de banda (E2), TOTP para todos, sin auto-update remoto, secretos por archivo, CI seguro desde el primer PR. Ver §18 |
 
 ## 1. Enfoque técnico
 
@@ -61,16 +62,21 @@ Edge-first, como pide el proposal: el agente detecta, puntúa y decide con la ú
 |---|---|
 | `SHIELD_APP_DOMAIN`, `SHIELD_AGENTS_DOMAIN`, `ACME_EMAIL` | Caddy y URLs públicas |
 | `SHIELD_PUBLIC_IPS` | IPs que los agentes siguen permitiendo estando aislados |
-| `POSTGRES_PASSWORD`, `SHIELD_DB_APP_PASSWORD` | roles `shield_owner` y `shield_app` |
-| `SHIELD_MASTER_KEY` | 32 bytes base64: cifra en reposo claves de firma, CA y secretos |
+| `POSTGRES_PASSWORD_FILE`, `SHIELD_DB_APP_PASSWORD_FILE` | roles `shield_owner` y `shield_app` (ruta a Docker secret, §18.5) |
+| `SHIELD_MASTER_KEY_FILE` | ruta al archivo con 32 bytes base64: cifra en reposo claves de firma, CA y secretos. El valor nunca va en `.env` (§18.5) |
 | `SHIELD_SECRETS_DIR` | `/run/secrets`, montado desde `deploy/secrets/` (ya ignorado por git) |
 | `SHIELD_HEARTBEAT_SECONDS` | default 15 |
+| `SHIELD_ENV` | `production` (default) o `dev`. En `production` se exigen secretos por archivo (§18.5) |
+| `SHIELD_ADMIN_ALLOWED_CIDRS` | opcional, vacío = sin restricción: redes que pueden abrir la consola en `app.<dom>` (§18.4) |
 | `PUSH_FCM_CREDENTIALS_FILE`, `PUSH_APNS_KEY_FILE`, `PUSH_APNS_KEY_ID`, `PUSH_APNS_TEAM_ID`, `PUSH_APNS_TOPIC`, `PUSH_APNS_ENV` | push (E2) |
-| `FEED_ENABLED=false`, `ABUSECH_AUTH_KEY` | feed (E2) |
-| `LLM_ENABLED=false`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL=claude-opus-5-5` | narrativa (E2) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD_FILE`, `MAIL_FROM` | aviso fuera de banda y envío de reportes (E2, §18.3) |
+| `FEED_ENABLED=false`, `ABUSECH_AUTH_KEY_FILE` | feed (E2) |
+| `LLM_ENABLED=false`, `ANTHROPIC_API_KEY_FILE`, `CLAUDE_MODEL=claude-opus-5-5` | narrativa (E2) |
 | `BACKUP_CRON`, `BACKUP_RETENTION_DAYS=14`, `BACKUP_OFFSITE_URL` (opcional) | backup |
 
-**Backup**: `pg-backup` corre `pg_dump -Fc` diario a un volumen, retención 14 días, copia offsite opcional. RPO de 24 h en el MVP. Igual de crítico: respaldar `deploy/secrets/` (CA, claves de firma, operador NATS) fuera del servidor. Si se pierden, hay que re-enrolar todos los agentes. Restore en `docs/runbooks/restore.md`.
+**Backup**: `pg-backup` corre `pg_dump -Fc` diario a un volumen, retención 14 días, copia offsite opcional. RPO de 24 h en el MVP. Igual de crítico: respaldar `deploy/secrets/` (CA, claves de firma, operador NATS) cifrado y fuera del servidor (§18.5). Si se pierden, hay que re-enrolar todos los agentes. Restore en `docs/runbooks/restore.md`.
+
+**Requisitos de red del cliente** (van en `docs/install.md`): salida 443 a `agents.<dom>` SIN inspección TLS (regla de bypass en el firewall del cliente, porque la inspección rompe mTLS), salida 443 a `app.<dom>` para enrolar, y DNS estable.
 
 ## 3. Repo y límites de módulos
 
@@ -91,9 +97,10 @@ server/                     módulo Go (Linux)
   internal/{domain,app,ports,adapters}/   adapters: postgres, natsx, pki, push, claude, abusech
   migrations/               SQL (goose) con RLS
 contracts/                  openapi/shield.v1.yaml, gen/go, gen/ts
+  policyguard/              límites seguros y clasificación de cambios de política (Go, solo stdlib, §18.2)
 web/                        Next.js (App Router, TS)
 mobile/                     Expo (dev build, TS)
-tools/ransim/               simulador de cifrado para laboratorio (Go)
+tools/ransim/               simulador de cifrado para laboratorio: módulo Go propio, tag ransimlab (§18.8)
 lab/                        escenarios PowerShell en Hyper-V
 deploy/                     compose, .env.example, caddy/, nats/, backup/
 docs/                       instalación y runbooks en español
@@ -104,7 +111,8 @@ pnpm-workspace.yaml         web, mobile, contracts/gen/ts
 Reglas de dependencia (las controla un test de arquitectura sobre `go list -deps`):
 - `domain` solo importa stdlib. Nada de `adapters` ni `golang.org/x/sys/windows`.
 - `app` depende de `domain` y `ports`. `adapters` implementa `ports`.
-- `agent` y `server` no se importan entre sí. Solo comparten `contracts/gen/go`.
+- `agent` y `server` no se importan entre sí. Solo comparten `contracts/gen/go` y `contracts/policyguard`.
+- Nada del producto importa `tools/ransim`.
 
 ## 4. Agente
 
@@ -122,7 +130,7 @@ Sin I/O de red en el camino caliente. El enriquecedor calcula hash y firmante cu
 
 | Sensor | Fuente | Señales | Entrega |
 |---|---|---|---|
-| Canarios | Señuelos docx/xlsx/pdf válidos, nombres `!0...` rotados cada 30 días, atributo `NOT_CONTENT_INDEXED`. En Documentos, Escritorio e Imágenes de cada perfil, raíz de volúmenes y raíz de shares locales. PID por ETW Kernel-File; respaldo `ReadDirectoryChangesW` (sin PID) y verificación de hash cada 60 s | `canary_modified` (escritura, renombre, borrado; leer NO dispara) | E1 |
+| Canarios | Señuelos docx/xlsx/pdf válidos, nombres `!0...` rotados cada 30 días, atributo `NOT_CONTENT_INDEXED`. En Documentos, Escritorio e Imágenes de cada perfil, raíz de volúmenes y raíz de shares locales, nunca dentro de carpetas sincronizadas (ver abajo). PID por ETW Kernel-File; respaldo `ReadDirectoryChangesW` (sin PID) y verificación de hash cada 60 s | `canary_modified` (escritura, renombre, borrado; leer NO dispara) | E1 |
 | Actividad de archivos | ETW `Microsoft-Windows-Kernel-File` {EDD08927-9CC4-4E65-B970-C2560FB5C289} [V GUID], solo keywords de create/write/rename/delete [NV keywords e IDs]. Agregado por PID en ventanas de 10 s | `mass_file_modification`, `extension_change_burst`, `ransom_note_created` | E1 |
 | Procesos | ETW `Microsoft-Windows-Kernel-Process` [NV GUID y campos]. Línea de comandos leída al inicio con `NtQueryInformationProcess` [NV carrera con procesos cortos]; 4688 de Security si el cliente ya audita línea de comandos | `shadow_copy_delete_cmd`, `bcdedit_recovery_disabled`, `backup_catalog_delete_cmd`; hash para `intel_hash_match` (E2) | E1 |
 | Estado de recuperación | Sonda WMI `Win32_ShadowCopy` cada 30 s; eventos SCM 7036/7040/7045 [NV] sobre una lista de servicios de backup y AV | `shadow_copy_count_drop`, `backup_service_stopped` | E1 |
@@ -130,6 +138,7 @@ Sin I/O de red en el camino caliente. El enriquecedor calcula hash y firmante cu
 | Tamper | watchdog, SCM, reconciliación de WFP, sesión ETW caída | `agent_tamper` | E1 |
 
 - **Shares**: si un canario de un share lo modifica `System` (PID 4), el atacante es REMOTO. Ese host (casi siempre `protegido`) no se aísla por eso. Emite `canary_share_remote`, intenta identificar la IP cliente (log `Microsoft-Windows-SMBServer` [NV]) y en E2 bloquea SMB entrante solo desde esa IP. El servidor le pasa la atribución al host origen si está enrolado.
+- **Carpetas sincronizadas** (decisión CISO D): el agente NO pone canarios en OneDrive, Google Drive ni Dropbox. Motivo: Files On-Demand puede deshidratar o tocar el archivo (falso Critical) y la sincronización replica el señuelo a otros equipos. Detecta raíces de sincronización por las registradas en la Cloud Files API (`SyncRootManager`), las cuentas de OneDrive en el registro, `info.json` de Dropbox y la unidad virtual o carpetas espejo de Google Drive [NV las cuatro]. Escanea al iniciar, al iniciar sesión un usuario y cada 1 h. Si una ubicación cae en una raíz sincronizada, la saltea, pone el canario en la raíz del perfil (si tampoco está sincronizada) y reporta las omitidas en el heartbeat. Si una carpeta empieza a sincronizarse después, el agente borra su canario (sus propias operaciones no disparan señal). Con Known Folder Move la cobertura queda en raíz del perfil, raíz de volúmenes y shares: se acepta.
 - **ETW**: sesión en tiempo real propia (`RansomwareShield-RT`) con `FlushTimer` de 1 s, dentro del presupuesto de p95 ≤ 2 s [NV latencia real]. Si la sesión muere, el agente la recrea y emite `agent_tamper`.
 
 ### 4.3 Score
@@ -164,7 +173,7 @@ Ejemplos: `vssadmin delete` + escritura masiva = 85 (High). Sumale ráfaga de ex
 
 - **Umbrales**: High ≥ 70, Critical ≥ 90 (en la política).
 - **Histéresis**: bajar de nivel exige `score < umbral − 10` durante 120 s. Se emiten decisiones solo en cambios de nivel.
-- **Allowlist**: por SHA-256, o por firmante Authenticode verificado (`WinVerifyTrust`) + ruta. Ruta sola NO se acepta. Señal de proceso permitido = `p = 0` y queda en el log. Límite honesto: inyectar código en un proceso permitido evade esto.
+- **Allowlist**: por SHA-256, o por firmante Authenticode verificado (`WinVerifyTrust`) + ruta. Ruta sola NO se acepta, y el agente lo hace cumplir aunque la política venga firmada (§18.2). Señal de proceso permitido = `p = 0` y queda en el log. Límite honesto: inyectar código en un proceso permitido evade esto.
 
 ### 4.4 Decisión y respuesta (función pura `Decide`)
 
@@ -210,6 +219,8 @@ Sobre firmado. Se firman los bytes exactos, así no hace falta canonicalizar JSO
 - `payload` lleva `kind` (`policy|command|killswitch|intel`), `tenant_id`, `target` (agent id o `*`), `seq` monotónico, `issued_at`, `expires_at` y `body`. Los comandos vencen a los 10 min, con tolerancia de reloj de ±5 min corregida con la hora que manda el heartbeat.
 - El agente fija la clave pública del tenant al enrolar (y la de plataforma, para intel). Rechaza firma inválida, `seq` menor o igual al último aplicado, vencidos y otro tenant.
 - La política cacheada se re-verifica al cargarla. Si no verifica, el agente arranca en sombra con defaults embebidos.
+- Además de la firma, toda política pasa por los guardrails embebidos (§18.2), al recibirla y al cargarla de la caché. Una firma válida NO alcanza.
+- Tipos de comando cerrados (`isolate`, `release`, ...). Un `kind` desconocido se rechaza y se audita: no hay `update` (§18.6).
 - Política v1: `version`, `mode` (`shadow|enforce`), `response.auto_enabled`, `thresholds`, `weights`, `decay`, `allowlist`, `canaries`, `host_overrides.protected`, `server_ips`, `mgmt_ips`, `heartbeat_seconds`, `killswitch_epoch`.
 
 ### 4.7 Tamper y watchdog
@@ -256,11 +267,12 @@ Modo operador: una cuenta por tenant + una cuenta `SHIELD` para jobs internos [N
 | Tabla | Notas |
 |---|---|
 | `tenants` | `llm_optin` (false), `mode`, `auto_response_enabled` |
-| `users` | email, `password_hash` (argon2id), `totp_secret_enc`, `role` |
+| `users` | email, `password_hash` (argon2id), `totp_secret_enc`, `role`, `failed_logins`, `locked_until` |
 | `mobile_devices` | `user_id`, `public_key` (P-256 SPKI), `push_token_enc`, `platform`, `revoked_at` |
 | `hosts` | `protected`, `mode`, `isolation_state`, `last_seen_at`, `policy_version_applied`, `cert_serial`, `nats_user_pub` |
 | `enrollment_tokens` | `token_hash`, `expires_at`, `used_at` (consumo atómico) |
 | `policies` | PK `(tenant_id, version)`, `body`, `signature` |
+| `policy_change_requests` | `base_version`, `body`, `diff_hash`, `reductions`, `requested_by`, `approved_by`, `status` (`pending, approved, rejected, expired, stale`), `expires_at` (§18.1) |
 | `allowlist_entries` | `scope` (tenant/host), `kind` (sha256/signer), `reason`, `expires_at` |
 | `signals`, `decisions` | particionadas por mes sobre `ts`, retención 90 días |
 | `incidents`, `incident_events` | estados `open, awaiting_approval, contained, resolved, false_positive` |
@@ -296,7 +308,7 @@ SELECT set_config('app.tenant_id', $1, true);  -- true = local a la transacción
 
 ### 5.5 Política y kill switch
 
-- **Política**: el `owner` la edita en la web. La API valida, crea la versión N+1 firmada y publica `ctl.broadcast`. El agente la pide, verifica, aplica atómicamente y reporta `policy_version_applied` en el heartbeat. La web muestra el avance. Rollback = publicar una versión nueva con el cuerpo anterior.
+- **Política**: el `owner` la edita en la web. La API valida con `policyguard`; si el diff reduce protección, queda como pedido pendiente SIN firmar hasta la aprobación de un segundo usuario (cuatro ojos, §18.1). Después crea la versión N+1 firmada y publica `ctl.broadcast`. El agente la pide, verifica, aplica atómicamente y reporta `policy_version_applied` en el heartbeat. La web muestra el avance. Rollback = publicar una versión nueva con el cuerpo anterior.
 - **Kill switch** (global, tenant u host): sube `killswitch_epoch` firmado y publica `ctl.broadcast` en cada cuenta afectada (global = todas). El heartbeat de 15 s es la red de seguridad: peor caso cerca de 15 s + reintento, dentro de los 60 s.
   - El modo efectivo pasa a sombra. NO libera hosts aislados.
   - La web marca los agentes que no confirman en 60 s.
@@ -306,19 +318,19 @@ SELECT set_config('app.tenant_id', $1, true);  -- true = local a la transacción
 
 | Aspecto | Decisión |
 |---|---|
-| Fuente | MalwareBazaar. Auth-Key gratuita de `auth.abuse.ch`, obligatoria desde 2025-06-30, en el header `Auth-Key` [V] |
+| Fuente | MalwareBazaar. Auth-Key gratuita de `auth.abuse.ch`, obligatoria desde 2025-06-30, en el header `Auth-Key` [V]. Detrás del puerto `IntelSource` (adaptador `abusech`) para poder cambiar de fuente |
 | Pull diario | Export `recent.csv` (últimas 48 h, se regenera cada 5 min, no pedirlo más seguido) [V], filtrado por una lista configurable de familias y tags de ransomware [NV columnas exactas]. Backfill semanal con `POST https://mb-api.abuse.ch/api/v1/`, `query=get_siginfo` por familia (`limit` máximo 1000) [V] |
 | Conjunto | SHA-256 deduplicados, TTL 180 días, tope 200.000 |
 | Bundle | Versión monotónica. Base semanal + deltas diarios, comprimido, firmado con clave de plataforma (Ed25519). El agente pide `GET agents.<dom>/v1/intel?have=<versión>` con mTLS |
 | Uso en el agente | Set en memoria. Hash de cada imagen nueva (caché por FileId + fecha de modificación, se saltean archivos de más de 100 MB). Coincidencia = `intel_hash_match` |
 | Si falla | El pull reintenta 3 veces con backoff de 1 h. El agente sigue con el último bundle válido. Firma inválida = se rechaza y se avisa. La web muestra "feed desactualizado" a las 72 h. Nunca frena la detección |
-| Licencia | Riesgo abierto: los Terms de abuse.ch dicen que el uso comercial PUEDE requerir suscripción paga (vía Spamhaus) y el FAQ de MalwareBazaar dice CC0 [V conflicto]. Ver §17 |
+| Licencia | Los Terms de abuse.ch dicen que el uso comercial PUEDE requerir suscripción paga (vía Spamhaus) y el FAQ de MalwareBazaar dice CC0 [V conflicto]. Decisión CISO B: queda en E2 con `FEED_ENABLED=false` por defecto; habilitarlo en un tenant pago exige ANTES una confirmación escrita de términos comerciales de abuse.ch/Spamhaus |
 
 ## 7. Web y mobile
 
 **Roles**: `owner` (todo su tenant: usuarios, política, tokens, kill switch de tenant), `approver` (aprobar y liberar), `analyst` (ver, comentar, marcar falso positivo), `viewer` (solo lectura). Aparte, `platform_admin` (alta de tenants, kill switch global), con cada uso auditado.
 
-- **Auth**: cuentas locales con argon2id + TOTP obligatorio para `owner` y `approver`. La API Go es la única que decide permisos; Next.js nunca toca Postgres.
+- **Auth**: cuentas locales con argon2id + TOTP obligatorio para TODOS los roles, incluido `platform_admin` (se enrola en el primer login, antes de ver datos). Límite de intentos por IP y por cuenta y bloqueo temporal (§18.4). La API Go es la única que decide permisos; Next.js nunca toca Postgres.
 - **Web** (Next.js, App Router): mismo origen detrás de Caddy (`/api/*` va a la API). Cookie `__Host-` HttpOnly, Secure, SameSite=Strict + token CSRF en mutaciones. Re-autenticación TOTP para liberar, kill switch y cambios de política.
   - E1: hosts, detalle con línea de tiempo y score, incidentes, etiqueta `protegido`, allowlist, tokens.
   - E2: aprobaciones, liberar, kill switch, reportes.
@@ -477,9 +489,9 @@ sequenceDiagram
     N-->>A: policy_version y killswitch_epoch
 ```
 
-## 10. Falsos positivos: mitigación por acción automática
+## 10. Falsos positivos y abuso: mitigación por acción
 
-| Acción automática | Disparador | Mitigaciones |
+| Acción | Disparador | Mitigaciones |
 |---|---|---|
 | Matar proceso | Critical con PID atribuido | allowlist por hash/firmante; procesos críticos excluidos; sin atribución no se mata; sombra 2 a 4 semanas; `auto_enabled` apagado por defecto; kill switch; auditoría |
 | Corte de SMB saliente | Critical | lo anterior + reversible con `release` firmado o break-glass. En `protegido` es la única acción de red automática (S3) |
@@ -487,7 +499,10 @@ sequenceDiagram
 | Bloqueo SMB entrante de una IP | canario de share modificado por System | solo esa IP; el file server nunca se aísla por esto; alerta inmediata; liberación firmada |
 | Coincidencia de hash del feed | `intel_hash_match` | solo suma al score (tope 0.85: sola da High); bundle firmado; la allowlist la anula |
 | Escalamiento | High sin respuesta | solo notifica, nunca aísla (S4) |
-| Push de política | cambio humano | versionada, firmada, diff previo, re-auth TOTP, rollback con versión nueva |
+| Push de política | cambio humano | versionada, firmada, diff previo, re-auth TOTP, rollback con versión nueva, guardrails del agente (§18.2) |
+| Política que reduce protección (allowlist, umbrales, pesos, canarios, modo, `protegido`, `mgmt_ips`) | humano, posible sesión robada | cuatro ojos con TOTP de ambos (§18.1); guardrails del agente; auditoría local en cada agente; aviso fuera de banda (E2) |
+| Kill switch y liberación | humano, emergencia | una persona + TOTP; auditoría; aviso fuera de banda a todos los owners (E2, §18.3) |
+| Orden firmada por un servidor comprometido | atacante con la clave del tenant | guardrails embebidos (rechazo completo + auditoría local); break-glass con sobre de recuperación offline; re-enrolamiento por runbook (§18.9) |
 
 ## 11. Decisiones de arquitectura (ADR)
 
@@ -507,6 +522,9 @@ sequenceDiagram
 | 12 | Caddy como proxy TLS | nginx, Traefik | ACME automático y client auth por host (SNI) con config corta [NV licencia Apache-2.0] |
 | 13 | Estado local del agente en bbolt | Archivos JSON; SQLite | Transacciones para outbox y estado de aislamiento, puro Go [NV licencia MIT] |
 | 14 | Comandos por pull (nudge + heartbeat), no stream durable por agente | Consumidor JetStream por agente | Postgres es la verdad; un agente offline nunca pierde un `release`; menos config de NATS |
+| 15 | Cuatro ojos en el servidor + guardrails embebidos en el agente (`contracts/policyguard`) | Solo cuatro ojos; firma multi-parte verificada en el agente | El servidor tiene la clave del tenant: si cae, solo lo que vive en el binario del agente sigue en pie. La firma multi-parte es más fuerte pero exige PKI de usuarios: queda como candidato |
+| 16 | Sin actualización remota del agente en el MVP | Auto-update firmado desde el servidor | Un canal de actualización es ejecución como SYSTEM en toda la flota para quien controle el servidor |
+| 17 | Secretos por archivo (Docker secrets, variables `*_FILE`) | Valores en `.env` | `.env` se copia, se comparte y aparece en `docker inspect`; un archivo `0400` no |
 
 ## 12. Interfaces y contratos
 
@@ -545,10 +563,14 @@ func Decide(a Assessment, p Policy, h HostProfile, ks KillSwitch) []Action
 | `server/go.mod`, `server/cmd/shieldd/`, `server/internal/{domain,app,ports,adapters}/` | Create | plano de control |
 | `server/migrations/` | Create | esquema, particiones, RLS, roles |
 | `web/`, `mobile/` | Create | Next.js y Expo |
-| `tools/ransim/`, `lab/` | Create | simulador y escenarios de laboratorio |
-| `deploy/{docker-compose.yml,docker-compose.dev.yml,.env.example}`, `deploy/{caddy,nats,backup}/` | Create | despliegue |
-| `docs/install.md`, `docs/runbooks/{pilot,rollback,break-glass,restore}.md` | Create | guías en español |
-| `.github/workflows/ci.yml` | Create | CI: ubuntu (server, dominio, web, mobile) + windows (agente) |
+| `contracts/policyguard/` | Create | límites seguros y clasificación de reducciones, compartido por agente y servidor (§18.2) |
+| `tools/ransim/` (con su `go.mod`), `lab/` | Create | simulador y escenarios de laboratorio (§18.8) |
+| `deploy/{docker-compose.yml,docker-compose.dev.yml,.env.example}`, `deploy/{caddy,nats,backup}/` | Create | despliegue; secretos por `*_FILE`; restricción opcional de la consola en Caddy |
+| `docs/install.md`, `docs/runbooks/{pilot,rollback,break-glass,restore}.md` | Create | guías en español; `install.md` incluye los requisitos de red del cliente (§2) |
+| `docs/runbooks/{platform-compromise,secrets}.md` | Create | compromiso de plataforma; rotación y backup cifrado de secretos (§18.5, §18.9) |
+| `docs/security/threat-model.md`, `SECURITY.md` | Create | modelo de amenazas STRIDE y política de divulgación |
+| `.github/workflows/ci.yml` | Create | CI: ubuntu (server, dominio, web, mobile) + windows (agente) + jobs de seguridad (§18.7) |
+| `.github/workflows/release.yml`, `.github/dependabot.yml` | Create | release con SBOM; Dependabot (§18.7) |
 | `.gitignore` | Modify | agregar `*.nk`, `*.creds` (seeds y creds de NATS), `*.p8` (clave APNs), `*service-account*.json` (FCM) |
 | `README.md` | Modify | estructura del monorepo |
 
@@ -583,6 +605,7 @@ Comandos (para habilitar strict TDD después en `openspec/config.yaml`):
 - Corre solo si existen `C:\ransim-lab.marker` y `RANSIM_LAB=1`, y solo dentro de `C:\ransim\` (rechaza cualquier otra ruta).
 - Crea N archivos, los cifra con AES-CTR y clave conocida (`ransim restore` revierte), renombra a `.ransim`, deja notas por carpeta y toca canarios de prueba. Perfiles de velocidad lento y rápido.
 - `--sabotage` ejecuta el borrado real de shadow copies: solo en VM con checkpoint.
+- Módulo y build tag aparte, nunca en el agente ni en el instalador (§18.8).
 
 **Criterios del proposal y cómo se miden**:
 
@@ -627,12 +650,172 @@ Sin verificar [NV]:
 - Librería Expo para firma P-256 en hardware con biometría; que Secure Enclave solo maneje P-256.
 - Licencias de pgx, chi, goose, bbolt, oapi-codegen, openapi-typescript, Caddy, testcontainers-go, WiX.
 - Eventos SCM 7036/7040/7045 y log SMBServer para atribuir IP cliente; Expo dentro de un workspace pnpm.
+- Detección de raíces de sincronización: `SyncRootManager` de la Cloud Files API, cuentas de OneDrive en el registro, `info.json` de Dropbox, unidad virtual de Google Drive.
+- Planes de GitHub (dato del CISO): branch protection en repos privados exige Pro o Team; CodeQL y secret scanning en repos privados exigen los productos pagos de seguridad de GitHub.
 
 ## 17. Preguntas abiertas
 
-- [ ] **Licencia de abuse.ch para uso comercial**: ¿suscripción Spamhaus o programa de contribución? Bloquea el feed (E2) en clientes pagos.
-- [ ] **Salida de red del piloto**: ¿los endpoints salen por 443 directo, sin proxy con inspección TLS? La inspección rompe mTLS y necesita una excepción para `agents.<dom>`.
+- [x] **Licencia de abuse.ch para uso comercial**: decidido (CISO B). Feed apagado por defecto; confirmación escrita de abuse.ch/Spamhaus como precondición para habilitarlo en un tenant pago (§6).
+- [x] **Salida de red del piloto**: decidido (CISO C). Prerrequisito del cliente: 443 a `agents.<dom>` sin inspección TLS y DNS estable (§2).
 - [ ] **IP pública estable** para `agents.<dom>` (el permit WFP depende de ella).
-- [ ] **OneDrive Known Folder Move**: ¿canarios fuera de carpetas sincronizadas? Si no, se replican a otros equipos.
+- [x] **OneDrive Known Folder Move**: decidido (CISO D). Nunca canarios en carpetas sincronizadas (§4.2).
 - [ ] **Tokens para despliegue masivo**: confirmar que un lote de tokens de un solo uso alcanza (versus un token multi-uso).
 - [ ] **Biometría en mobile**: elegir la librería nativa de firma en hardware antes de la tarea de mobile.
+
+## 18. Seguridad del producto
+
+Decisiones del CISO del 2026-12-08. Modelo de amenazas en `docs/security/threat-model.md`. Premisa: el plano de control es un objetivo de alto valor; la amenaza principal es usarlo para apagar la protección de toda la flota o para aislar todos los hosts.
+
+| Control | Contra qué | Entrega |
+|---|---|---|
+| Cuatro ojos (§18.1) | sesión robada, insider | E1 |
+| Guardrails del agente (§18.2) | servidor comprometido | E1 |
+| Aviso fuera de banda (§18.3) | sesión robada que nadie ve | E2 |
+| TOTP para todos, bloqueo, consola restringible (§18.4) | robo de credenciales | E1 |
+| Secretos por archivo (§18.5) | robo de la master key | E1 |
+| Sin auto-update remoto (§18.6) | ejecución remota en la flota | E1 |
+| CI seguro (§18.7) | cadena de suministro | E1 |
+| `ransim` aislado (§18.8) | simulador filtrado al producto | E1 |
+| Runbook de compromiso y `SECURITY.md` (§18.9) | respuesta | E1 |
+
+### 18.1 Cuatro ojos
+
+Qué reduce protección. Lo calcula `policyguard.Classify(vigente, nueva)`, la misma función en servidor y agente:
+
+| Cambio | ¿Reduce? |
+|---|---|
+| Alta o ampliación de allowlist | Sí |
+| Subir High o Critical; bajar severidad, confianza o tope; acortar `H` o `W` | Sí |
+| Quitar ubicaciones de canarios (apagarlos del todo lo rechaza el agente) | Sí |
+| `mode` de enforce a shadow; `response.auto_enabled` a false | Sí |
+| Marcar un host `protegido` (apaga su aislamiento total automático) | Sí |
+| Agregar `mgmt_ips` (abre un hueco en el aislamiento) | Sí |
+| Lo contrario de todo lo anterior | No: una persona + TOTP |
+| Kill switch, liberación | Emergencia: una persona + TOTP + aviso fuera de banda |
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U1 as Solicitante (web)
+    participant API as API
+    participant DB as Postgres
+    participant WK as Worker
+    participant U2 as Aprobador (web)
+    participant A as Agente
+    U1->>API: PUT política (diff) + re-auth TOTP
+    API->>API: policyguard.Validate y Classify: hay reducciones
+    API->>DB: pedido pending (base_version, diff_hash, vence en 24 h). Auditoría
+    API-->>U1: "pendiente de segunda aprobación". Nada firmado
+    API->>WK: avisar a approvers y owners (banner, email en E2)
+    U2->>API: GET pedido con el diff y las reducciones resaltadas
+    U2->>API: POST aprobar + re-auth TOTP
+    API->>DB: U2 distinto de U1, rol approver u owner, mismo tenant, pending, base_version vigente, diff_hash igual. Marca usado (UPDATE atómico)
+    alt todo verifica
+        API->>API: firma la versión N+1 (Ed25519 del tenant) con change.requested_by y change.approved_by
+        API->>DB: guarda la versión. Auditoría con ambos actores
+        API->>A: ctl.broadcast (policy_version)
+        API->>WK: jobs.mail a todos los owners (E2)
+        A->>API: rpc.policy.get
+        API-->>A: sobre firmado
+        A->>A: firma, seq, tenant. policyguard.Validate con límites embebidos
+        alt dentro de los límites
+            A->>A: aplica. Classify contra su vigente: reducción a la auditoría local
+            A->>API: evt audit policy_reduction_applied + heartbeat con la versión
+        else fuera de los límites
+            A->>A: rechaza entera, sigue con la vigente, auditoría local
+            A->>API: evt audit policy_rejected_guardrail
+            API->>DB: alerta de prioridad alta (posible compromiso o bug)
+        end
+    else falla alguna verificación
+        API->>DB: rechazo auditado. Si cambió la versión base: status stale
+    end
+```
+
+- El pedido se ata a `base_version` + `diff_hash` y se usa una sola vez. Si se publica otra versión antes, queda `stale` y se rehace.
+- Quien pide: owner, o analyst desde "falso positivo, agregar a allowlist". Quien aprueba: approver u owner, distinto. Los dos con re-auth TOTP.
+- Un tenant necesita al menos dos usuarios elegibles para reducir protección. La web lo avisa en el onboarding. No hay atajo por `platform_admin`.
+- Límite honesto: cuatro ojos vive en el servidor. Frena una sesión robada o un insider, NO a un servidor comprometido, que tiene la clave del tenant. Para eso está §18.2.
+
+### 18.2 Guardrails del agente
+
+`contracts/policyguard` (Go, solo stdlib) tiene los límites y dos funciones puras: `Validate(Policy) []Violation` y `Classify(old, new Policy) []Reduction`. Los límites se compilan en el binario del agente: el servidor no los puede cambiar, y cambiarlos exige un instalador nuevo (§18.6). El servidor usa el mismo paquete para avisar en la web antes de firmar.
+
+| Regla | El agente rechaza la política entera si... |
+|---|---|
+| Canarios | `canaries.enabled=false` o la lista de ubicaciones queda vacía. El disparo directo del canario (score 100) no es configurable por política |
+| Allowlist | hay ítems sin SHA-256 ni firmante verificado (en especial rutas en `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `Downloads` o el perfil), o firmante o hash comodín o vacío |
+| Umbrales | High fuera de 60 a 85, Critical fuera de 85 a 98, o Critical menos High menor a 10 |
+| Topes por tipo | algún tope (salvo canario) × 100 ≥ Critical: una sola señal ruidosa no puede llegar a Critical (corroboración, §4.3) |
+| Decaimiento | `H` fuera de 15 a 300 s o `W` fuera de 60 a 900 s |
+| `mgmt_ips`, `server_ips` | prefijos más amplios que /24 (IPv4) o /64 (IPv6), o más de 16 entradas |
+
+- **Rechazo**: conserva la vigente, auditoría local `policy_rejected_guardrail` con la regla violada y reporte por `evt.<agent>.audit`. Al cargar de la caché sigue el mismo camino que una firma inválida (§4.6).
+- **Aceptación con reducciones**: auditoría local `policy_reduction_applied` con versión, resumen del diff y `change.requested_by/approved_by`. Ese dato es informativo: lo firma el servidor, no es barrera.
+- Valores iniciales: se revisan con los datos de sombra antes de E2.
+- Tests: table-driven por regla + fuzz de `Validate`.
+- Límite honesto: un servidor comprometido puede allowlistear un SHA-256 exacto, activar el kill switch u ordenar `isolate` sin salir de los límites. Se detecta por la auditoría local y se responde con §18.9.
+
+### 18.3 Aviso fuera de banda (E2)
+
+- **Disparadores**: versión firmada con reducciones; kill switch de cualquier alcance; liberación; alta, baja o cambio de email de un owner (también a la dirección anterior, para que no se pueda desviar el aviso antes de actuar).
+- **Destinatarios**: todos los owners activos del tenant, sin importar quién actuó. Kill switch global: owners de todos los tenants + `platform_admin`.
+- **Contenido**: tenant, acción, actor, aprobador, hora, IP de origen, resumen del diff y un enlace genérico a la consola. Sin botones de acción ni tokens.
+- **Transporte**: job `jobs.mail` del worker con el adaptador `mail` (SMTP con TLS obligatorio, variables `SMTP_*`). Reintentos con backoff durante 24 h; si falla, banner "aviso no entregado" y auditoría. La acción nunca espera al email. El mismo adaptador entrega el reporte de §8, que no tenía canal definido.
+- Por qué E2: kill switch y liberación son de E2 y el canal SMTP entra con el reporte. En E1 (solo sombra) las reducciones quedan cubiertas por cuatro ojos y auditoría.
+- **Límite honesto**: detecta una sesión secuestrada; un servidor comprometido puede suprimir el email.
+
+### 18.4 Autenticación y superficie de administración
+
+- TOTP para todos los roles (§7). Límite de login por IP (10 intentos por minuto) y por cuenta (5 fallos seguidos de contraseña o TOTP bloquean 15 min). El bloqueo es temporal a propósito, para que no sirva como DoS contra los owners en pleno ataque; otro owner puede desbloquear. Todo se audita.
+- Reset de TOTP: lo hace otro owner, auditado. Si el único owner pierde el TOTP, `platform_admin` lo resuelve por un procedimiento manual con verificación de identidad.
+- **Consola restringible**: si `SHIELD_ADMIN_ALLOWED_CIDRS` tiene valor, Caddy aplica un matcher `remote_ip` a `app.<dom>` y responde 403 fuera de esas redes (oficina o VPN). Quedan afuera `/api/v1/agent/enroll` y `/api/v1/mobile/*` (la API móvil, login incluido, vive bajo ese prefijo justamente para esto), que tienen su propia autenticación. `agents.<dom>` no cambia.
+
+### 18.5 Secretos
+
+- Los valores secretos van solo por archivo: secrets de compose montados desde `deploy/secrets/` en `/run/secrets`, permisos `0400`, leídos con variables `*_FILE`. `.env` lleva solo configuración no secreta.
+- Con `SHIELD_ENV=production`, `shieldd` no arranca si encuentra `SHIELD_MASTER_KEY` como variable de entorno o un archivo secreto legible por otros, y nombra cuál.
+- CA raíz fuera de línea (§5.4): `shieldd pki init` la exporta a un medio externo y la borra del servidor; el chequeo de salud advierte si la encuentra.
+- Rotación documentada en `docs/runbooks/secrets.md`: master key (`shieldd secrets rotate-master` re-cifra todo; cada valor cifrado guarda la versión de la clave), contraseñas de base, claves de API y SMTP.
+- Backup de `deploy/secrets/` cifrado (por ejemplo con `age`, con la clave privada fuera de línea) y fuera del servidor.
+
+### 18.6 Actualización del agente
+
+- MVP: sin actualización remota. El agente no tiene comando `update` ni código que descargue y ejecute binarios.
+- Actualizar = MSI firmado (OV/EV, S2) que distribuye el admin del cliente por GPO, Intune o a mano. El upgrade conserva `C:\ProgramData\RansomwareShield\` (identidad, política, outbox, estado WFP). El heartbeat reporta la versión y la web marca los agentes desactualizados.
+- La clave de firma de código vive en un token o HSM; se firma en una estación dedicada o en un servicio de firma, nunca en una máquina de desarrollo.
+- Futuro: actualización remota con firma verificada en el agente (Authenticode + manifiesto firmado con una clave que no esté en el servidor) y despliegue escalonado.
+
+### 18.7 CI y cadena de suministro
+
+Desde el primer PR. Herramientas CLI gratuitas porque CodeQL, secret scanning y branch protection en repos privados exigen planes pagos de GitHub [NV, dato del CISO].
+
+| Control | Alcance | Falla el CI si... |
+|---|---|---|
+| `govulncheck` | cada módulo Go | hay una vulnerabilidad alcanzable |
+| `gosec` | cada módulo Go | hay un hallazgo alto sin `#nosec` justificado |
+| `gitleaks` (CLI) | diff del PR; historial completo una vez por semana | encuentra un secreto |
+| `pnpm audit --audit-level high` | workspace TS | hay una dependencia alta o crítica |
+| Fijación por SHA | todos los `uses:` | alguno no apunta a un SHA completo |
+| `permissions` | cada workflow | n/a: `contents: read` por defecto; escritura solo en el job de release |
+| Dependabot | `gomod`, `npm`, `github-actions`, `docker` | n/a: PRs semanales |
+| `syft` | workflow de release | n/a: SBOM publicado con cada release |
+
+- Sin branch protection: compensa la convención de mergear solo con CI en verde y revisión humana.
+
+### 18.8 `ransim` aislado
+
+- Módulo Go propio (`tools/ransim/go.mod`) con todo su código bajo `//go:build ransimlab`: un build normal no produce el simulador.
+- Guardas de §14: `C:\ransim-lab.marker` + `RANSIM_LAB=1` + ruta dentro de `C:\ransim\`; si falta algo, sale sin tocar archivos. Reversible con la clave conocida (`ransim restore`).
+- Nunca en el producto: el test de arquitectura falla si algo de `agent` o `server` depende de `tools/ransim`; el MSI se arma desde una lista explícita de archivos y el CI compara el contenido con esa lista; el release nunca compila con `-tags ransimlab` ni publica binarios de `ransim`.
+
+### 18.9 Respuesta a compromiso y divulgación
+
+- `SECURITY.md` en la raíz: reporte privado a `security@<dominio>` (marcador), plazos y alcance.
+- `docs/runbooks/platform-compromise.md`, ensayado en laboratorio antes del primer cliente pago:
+  1. Contener: kill switch si hace falta, restringir la consola (§18.4), cerrar sesiones y resetear credenciales.
+  2. Clave de tenant comprometida: re-enrolar (instalador + token nuevo por GPO o Intune). Una rotación firmada con la clave vieja no sirve, porque el atacante también la tiene. La rotación de rutina, sin compromiso, usa un sobre nuevo `kind=key_rotation` firmado por la clave vigente.
+  3. CA emisora: se emite otra desde la raíz offline. Sin compromiso, Caddy confía en las dos mientras los agentes renuevan; con compromiso, se saca la vieja de inmediato y se re-enrola.
+  4. Raíz comprometida: re-enrolar toda la flota.
+  5. Hosts aislados por el atacante: break-glass con el sobre de recuperación offline.
+  6. Reconstruir desde un backup limpio, rotar secretos (§18.5) y revisar la auditoría local de los agentes.
+- **Gates antes de vender** (no son código, ver `proposal.md`): pentest de terceros, revisión legal (Ley 25.326, DPA, posible inscripción ante la AAIP), certificado OV/EV y, si se habilita el feed para clientes pagos, confirmación escrita de abuse.ch/Spamhaus.

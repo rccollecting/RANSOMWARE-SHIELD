@@ -1,0 +1,265 @@
+# Delta for product-security
+
+## ADDED Requirements
+
+### Requirement: Cuatro ojos para cambios que reducen protección [E1]
+
+Un cambio de política que reduce protección (alta de allowlist, subir umbrales, bajar pesos o topes, acortar el decaimiento, quitar ubicaciones de canarios, pasar a sombra o apagar el auto-aislamiento, marcar un host `protegido`, agregar `mgmt_ips`) MUST quedar pendiente y sin firmar hasta que lo apruebe un SEGUNDO usuario del mismo tenant, distinto del solicitante, con rol approver u owner y re-autenticación TOTP. La aprobación MUST atarse a la versión base y al diff exactos, MUST usarse una sola vez y MUST vencer a las 24 h. Un cambio que solo aumenta protección MUST requerir una sola persona con TOTP.
+
+#### Scenario: Allowlist aprobada por un segundo usuario
+
+- GIVEN un owner que pide allowlistear un binario por SHA-256
+- WHEN un approver distinto revisa el diff y aprueba con TOTP
+- THEN el servidor firma la versión nueva, la publica y audita solicitante y aprobador
+
+#### Scenario: Falta el segundo aprobador
+
+- GIVEN un pedido pendiente que agrega una entrada a la allowlist
+- WHEN pasan 24 h sin aprobación
+- THEN el pedido vence, la política no se firma y los agentes siguen con la versión vigente
+
+#### Scenario: Autoaprobación
+
+- GIVEN un owner que pidió un cambio que reduce protección
+- WHEN intenta aprobarlo él mismo, desde otra sesión o dispositivo
+- THEN se rechaza y se audita el intento
+
+#### Scenario: Aprobador sin rol
+
+- GIVEN un pedido pendiente
+- WHEN un analista intenta aprobarlo
+- THEN se responde prohibido y el pedido sigue pendiente
+
+#### Scenario: Aprobación reutilizada
+
+- GIVEN una aprobación ya usada para firmar la versión 12
+- WHEN se reenvía para firmar otro diff o la misma versión otra vez
+- THEN se rechaza y se audita
+
+#### Scenario: Versión base cambiada
+
+- GIVEN un pedido armado sobre la versión 12
+- WHEN se publica la versión 13 antes de aprobarlo
+- THEN el pedido queda desactualizado, no puede aprobarse y hay que rehacerlo sobre la 13
+
+#### Scenario: Cambio que aumenta protección
+
+- GIVEN un owner con TOTP vigente
+- WHEN baja el umbral Critical de 95 a 90
+- THEN la versión se firma sin segundo aprobador
+
+#### Scenario: Tenant con un solo usuario elegible
+
+- GIVEN un tenant con un único owner y ningún approver
+- WHEN ese owner pide un cambio que reduce protección
+- THEN el pedido no puede aprobarse y la consola indica que falta un segundo usuario elegible
+
+### Requirement: Acciones de emergencia con una sola persona [E2]
+
+El kill switch (global, por tenant o por host) y la liberación de un host aislado MUST poder ejecutarlos una sola persona con el rol requerido y re-autenticación TOTP, sin segundo aprobador. Cada uso MUST auditarse y MUST disparar el aviso fuera de banda.
+
+#### Scenario: Kill switch durante un incidente
+
+- GIVEN un owner con TOTP vigente
+- WHEN activa el kill switch del tenant
+- THEN se aplica sin esperar a otro usuario, se audita y se envía el aviso fuera de banda
+
+#### Scenario: Liberación sin TOTP
+
+- GIVEN un approver cuya re-autenticación TOTP falla
+- WHEN pide liberar un host aislado
+- THEN no se emite la orden y se audita el intento
+
+### Requirement: Guardrails del agente [E1]
+
+El agente MUST validar toda política firmada contra límites embebidos en su binario, que el servidor no puede cambiar, también al cargarla de su caché. MUST rechazarla entera, conservar la vigente, registrarlo en su auditoría local y reportarlo si la política: apaga la detección por canarios o la deja sin ubicaciones; contiene ítems de allowlist sin SHA-256 ni firmante verificado (en particular rutas en ubicaciones escribibles por el usuario como `%TEMP%`, `%APPDATA%`, `Downloads` o el perfil); usa firmante o hash comodín; fija umbrales, topes o decaimiento fuera de rango seguro; o amplía `mgmt_ips` o `server_ips` más allá del límite. Cada política aceptada que reduce protección MUST quedar en la auditoría local y MUST reportarse al servidor. Estos controles MUST valer aunque el servidor esté comprometido.
+
+#### Scenario: Servidor comprometido allowlistea `%TEMP%\x.exe`
+
+- GIVEN un sobre con firma válida del tenant cuya allowlist incluye `%TEMP%\x.exe` sin hash ni firmante
+- WHEN el agente lo recibe
+- THEN rechaza la política, sigue con la vigente, registra el rechazo en su auditoría local y lo reporta
+
+#### Scenario: Canarios apagados
+
+- GIVEN una política firmada con la detección por canarios apagada
+- WHEN el agente la valida
+- THEN la rechaza y los canarios siguen activos
+
+#### Scenario: Umbral para aislar todo
+
+- GIVEN una política firmada con el umbral Critical en 40
+- WHEN el agente la valida
+- THEN la rechaza por umbral fuera de rango
+
+#### Scenario: Una sola señal alcanza Critical
+
+- GIVEN una política firmada con tope 0.95 para `mass_file_modification` y Critical en 90
+- WHEN el agente la valida
+- THEN la rechaza porque una sola señal no canario no puede alcanzar Critical
+
+#### Scenario: Hueco en el aislamiento
+
+- GIVEN una política firmada con `mgmt_ips` igual a `0.0.0.0/0`
+- WHEN el agente la valida
+- THEN la rechaza
+
+#### Scenario: Reducción aceptada
+
+- GIVEN una política aprobada por cuatro ojos con una entrada nueva de allowlist por SHA-256
+- WHEN el agente la aplica
+- THEN registra en su auditoría local la versión, el diff y quién la pidió y aprobó, y lo reporta (encolado si no hay red)
+
+#### Scenario: Replay de una política vieja
+
+- GIVEN un agente con la versión 12 aplicada
+- WHEN recibe otra vez el sobre firmado de la versión 10, más permisiva
+- THEN lo rechaza por `seq` y lo audita
+
+### Requirement: Aviso fuera de banda [E2]
+
+Las políticas que reducen protección, el kill switch, las liberaciones y los cambios sobre owners (alta, baja, cambio de email) MUST disparar un email a TODOS los owners activos del tenant, independiente de la sesión web que hizo el cambio. El kill switch global MUST avisar a los owners de todos los tenants y a los `platform_admin`. El email MUST NOT incluir enlaces de acción ni tokens. Una falla de envío MUST NOT bloquear la acción y MUST verse en la consola.
+
+#### Scenario: Sesión secuestrada reduce protección
+
+- GIVEN un tenant con dos owners, uno con la sesión robada
+- WHEN se firma una política que reduce protección
+- THEN ambos owners reciben en <= 5 min un email con acción, actor, aprobador, hora e IP de origen
+
+#### Scenario: Cambio del email de un owner
+
+- GIVEN una sesión que cambia el email de un owner
+- WHEN se guarda el cambio
+- THEN la dirección anterior y los demás owners reciben el aviso
+
+#### Scenario: Relay SMTP caído
+
+- GIVEN el relay SMTP inalcanzable
+- WHEN se activa el kill switch
+- THEN el kill switch se aplica igual, el envío se reintenta y la consola muestra "aviso no entregado"
+
+### Requirement: Sin actualización remota del agente [E1]
+
+En el MVP el agente MUST NOT descargar ni ejecutar binarios ordenados por el servidor. Las actualizaciones MUST llegar solo por un instalador firmado que distribuye el administrador del cliente (GPO, Intune o manual) y MUST conservar identidad, política cacheada y cola de eventos. Una actualización remota futura MUST verificar firmas antes de ejecutar.
+
+#### Scenario: Comando de actualización
+
+- GIVEN un servidor, legítimo o comprometido
+- WHEN envía un sobre firmado con un tipo de comando desconocido, como `update`
+- THEN el agente lo rechaza y lo audita
+
+#### Scenario: Actualización por GPO
+
+- GIVEN un agente enrolado
+- WHEN el administrador instala la versión nueva con el instalador firmado
+- THEN el host conserva identidad, política y cola, y reporta la versión nueva en el heartbeat
+
+### Requirement: Secretos del plano de control [E1]
+
+`SHIELD_MASTER_KEY`, las contraseñas de base y las claves de API MUST NOT estar en el repositorio ni en un `.env` plano en producción: MUST leerse de Docker secrets o de archivos con permisos restrictivos. La clave de la CA raíz MUST quedar fuera del servidor. La rotación MUST estar documentada y el respaldo de `deploy/secrets/` MUST estar cifrado y fuera del servidor.
+
+#### Scenario: Master key en variable de entorno
+
+- GIVEN un despliegue de producción con `SHIELD_MASTER_KEY` como variable de entorno
+- WHEN arranca `shieldd`
+- THEN no arranca y el mensaje indica usar el archivo secreto
+
+#### Scenario: Archivo secreto con permisos amplios
+
+- GIVEN el archivo de la master key legible por otros usuarios
+- WHEN arranca `shieldd`
+- THEN no arranca y nombra el archivo
+
+#### Scenario: Rotación de la master key
+
+- GIVEN una master key a rotar
+- WHEN se sigue el runbook
+- THEN las claves guardadas quedan re-cifradas con la nueva, la vieja deja de servir y los agentes no notan el cambio
+
+### Requirement: Superficie de administración restringible [E1]
+
+El despliegue MAY restringir `app.<dominio>` a una lista de redes (IP o VPN) configurable en Caddy, apagada por defecto. La restricción MUST NOT cortar el enrolamiento de agentes, la API móvil ni el canal `agents.<dominio>`, que tienen su propia autenticación.
+
+#### Scenario: Consola desde fuera de la lista
+
+- GIVEN la restricción activa con la red de la oficina
+- WHEN alguien abre la consola desde otra IP
+- THEN el proxy responde prohibido sin llegar a la API
+
+#### Scenario: Enrolamiento con la restricción activa
+
+- GIVEN la restricción activa
+- WHEN un agente de un sitio cliente se enrola
+- THEN el enrolamiento funciona
+
+### Requirement: Desarrollo seguro en CI [E1]
+
+Desde el primer PR, el CI MUST correr `govulncheck`, `gosec`, `gitleaks` (CLI) y `pnpm audit`, y MUST fallar ante vulnerabilidades alcanzables, hallazgos altos sin justificar, secretos o dependencias npm altas o críticas. El repo MUST tener Dependabot, MUST fijar las GitHub Actions por SHA y MUST dar al `GITHUB_TOKEN` permisos mínimos (solo lectura por defecto). Cada release MUST publicar un SBOM generado con syft.
+
+#### Scenario: Secreto en un PR
+
+- GIVEN un PR que agrega una clave privada
+- WHEN corre el CI
+- THEN `gitleaks` la detecta y el CI falla
+
+#### Scenario: Vulnerabilidad alcanzable
+
+- GIVEN un módulo Go con una vulnerabilidad conocida en una función que el código llama
+- WHEN corre el CI
+- THEN `govulncheck` falla
+
+#### Scenario: Acción sin fijar
+
+- GIVEN un workflow que referencia una acción por tag
+- WHEN corre el CI
+- THEN el chequeo de fijación por SHA falla
+
+#### Scenario: Release con SBOM
+
+- GIVEN un tag de release
+- WHEN corre el workflow de release
+- THEN el release publica el SBOM junto a los artefactos
+
+### Requirement: Divulgación y respuesta a compromiso de plataforma [E1]
+
+El repo MUST tener `SECURITY.md` con la política de divulgación. MUST existir `docs/runbooks/platform-compromise.md` con rotación de claves de tenant, rotación de CA, re-enrolamiento y uso del kill switch, y MUST ensayarse en laboratorio antes del primer cliente pago.
+
+#### Scenario: Simulacro de clave de tenant filtrada
+
+- GIVEN un laboratorio con agentes enrolados y una clave de tenant dada por filtrada
+- WHEN se sigue el runbook
+- THEN los agentes quedan re-enrolados con claves nuevas, rechazan sobres firmados con la clave vieja y se registra la duración del procedimiento
+
+#### Scenario: Reporte externo
+
+- GIVEN un investigador que encontró una vulnerabilidad
+- WHEN lee `SECURITY.md`
+- THEN sabe a dónde escribir en privado y qué plazos de respuesta esperar
+
+### Requirement: Simulador `ransim` solo para laboratorio [E1]
+
+`ransim` MUST vivir en un módulo Go propio con build tag de laboratorio y MUST NOT incluirse en el binario del agente, el instalador ni los artefactos de release. MUST negarse a correr sin el archivo marcador de laboratorio o fuera de la ruta permitida, y sus cambios MUST revertirse con la clave conocida.
+
+#### Scenario: Sin marcador de laboratorio
+
+- GIVEN un equipo sin el archivo marcador
+- WHEN se ejecuta `ransim`
+- THEN termina sin tocar ningún archivo
+
+#### Scenario: Ruta fuera del laboratorio
+
+- GIVEN el marcador presente
+- WHEN se apunta `ransim` a `C:\Users`
+- THEN se niega y no toca nada
+
+#### Scenario: Fuga al producto
+
+- GIVEN un cambio que hace que el agente importe `ransim`
+- WHEN corre el CI
+- THEN el test de arquitectura falla
+
+#### Scenario: Reversión
+
+- GIVEN archivos cifrados por `ransim`
+- WHEN se corre `ransim restore`
+- THEN vuelven a su contenido original

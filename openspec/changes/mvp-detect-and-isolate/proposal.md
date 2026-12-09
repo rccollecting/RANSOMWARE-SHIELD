@@ -2,16 +2,16 @@
 
 **Decisión**: agente Windows propio (Go) que detecta comportamiento de ransomware y decide LOCALMENTE, más un plano de control self-hosted. Dos entregas: la Entrega 1 (solo modo sombra) se pilotea sola.
 
-## Supuestos a confirmar
+## Supuestos (todos confirmados por el CISO, 2026-12-08)
 
-| # | Supuesto (default) | Si decidís otra cosa |
-|---|---|---|
-| S1 | Plano de control self-hosted en un servidor tuyo; diseño multi-tenant listo para SaaS | On-prem por cliente: instalador por cliente y revisar licencias. SaaS ya: alta disponibilidad y facturación entran |
-| S2 | Piloto con certificado interno/autofirmado; certificado real de firma antes de vender (fuera del MVP) | Comprarlo ya: menos fricción con Defender, costo antes del piloto |
-| S3 | Activos `protegido` (DC, ERP, backup) nunca se aíslan solos. En Critical: contención parcial (matar proceso, cortar SMB saliente) + aprobación humana obligatoria para aislar | Auto-aislar con excepciones: más protección, más riesgo de parar el negocio |
-| S4 | High (70 a 89) sin aprobar en N min (default 10): escalar a contacto secundario; nunca auto-aislar solo por timeout | Auto-aislar tras timeout: menos daño si nadie responde, falsos positivos con impacto |
-| S5 | A Claude solo van metadatos sanitizados (sin contenido ni credenciales), opt-in por tenant, flag apagado por defecto | Más datos: mejor narrativa, requiere cláusulas contractuales |
-| S6 | Piloto: menos de 100 equipos Windows 10/11 + Server 2016+, Defender presente y usado como señal | Otro EDR o más equipos: cambian integración, pruebas de conflicto y dimensionamiento |
+| # | Supuesto (default) | Si decidís otra cosa | Estado |
+|---|---|---|---|
+| S1 | Plano de control self-hosted en un servidor tuyo; diseño multi-tenant listo para SaaS | On-prem por cliente: instalador por cliente y revisar licencias. SaaS ya: alta disponibilidad y facturación entran | Confirmado por CISO: costo bajo para el piloto sin cerrar el camino a SaaS |
+| S2 | Piloto con certificado interno/autofirmado; certificado real de firma antes de vender (fuera del MVP) | Comprarlo ya: menos fricción con Defender, costo antes del piloto | Confirmado por CISO, con agregado: comprar certificado OV/EV antes del primer cliente pago; las claves de firma nunca viven en máquinas de desarrollo |
+| S3 | Activos `protegido` (DC, ERP, backup) nunca se aíslan solos. En Critical: contención parcial (matar proceso, cortar SMB saliente) + aprobación humana obligatoria para aislar | Auto-aislar con excepciones: más protección, más riesgo de parar el negocio | Confirmado por CISO: matar el proceso y cortar SMB frena la propagación sin parar el núcleo del negocio |
+| S4 | High (70 a 89) sin aprobar en N min (default 10): escalar a contacto secundario; nunca auto-aislar solo por timeout | Auto-aislar tras timeout: menos daño si nadie responde, falsos positivos con impacto | Confirmado por CISO: un ataque real corrobora a Critical en segundos (canario o segundo tipo de señal); aislar por timeout solo convertiría ruido en cortes |
+| S5 | A Claude solo van metadatos sanitizados (sin contenido ni credenciales), opt-in por tenant, flag apagado por defecto | Más datos: mejor narrativa, requiere cláusulas contractuales | Confirmado por CISO, con agregado: minimización de datos según la Ley 25.326 y un acuerdo de tratamiento de datos (DPA) con cada cliente |
+| S6 | Piloto: menos de 100 equipos Windows 10/11 + Server 2016+, Defender presente y usado como señal | Otro EDR o más equipos: cambian integración, pruebas de conflicto y dimensionamiento | Confirmado por CISO: alcance chico y homogéneo para calibrar; Defender ya viene en Windows |
 
 ## Intent
 
@@ -22,9 +22,9 @@ Las PyMEs sin SOC 24/7 se enteran del ransomware con todo cifrado: el cifrado ta
 | Entrega | Incluye |
 |---|---|
 | **1. Detectar en sombra** | Agente (servicio Go): canarios, ETW (telemetría de eventos de Windows), señales de sabotaje (VSS, bcdedit, servicios de backup), Defender como señal. Score local por host. Modo sombra (registra qué HABRÍA hecho). Enrolamiento: URL del servidor + token de un solo uso al instalar, mTLS, heartbeat. Servidor Go + NATS JetStream + Postgres con RLS (Row-Level Security) por tenant. Web Next.js mínima (hosts, score, incidentes, etiqueta `protegido`). Deploy: `docker compose`, `.env.example`, proxy TLS, guía |
-| **2. Responder** | Aislamiento WFP (Windows Filtering Platform) escalonado y persistente; contención parcial (S3). Liberación firmada + break-glass offline. Kill switch. App Expo: push + aprobación con challenge firmado y biometría; escalamiento (S4). Auditoría inmutable. Reporte por plantilla inmediato + narrativa Claude opcional (S5). Feed comunitario mínimo: el servidor descarga a diario hashes de ransomware de abuse.ch y los distribuye a los agentes como una señal más del score |
+| **2. Responder** | Aislamiento WFP (Windows Filtering Platform) escalonado y persistente; contención parcial (S3). Liberación firmada + break-glass offline. Kill switch. App Expo: push + aprobación con challenge firmado y biometría; escalamiento (S4). Auditoría inmutable. Reporte por plantilla inmediato + narrativa Claude opcional (S5). Feed comunitario mínimo: el servidor descarga a diario hashes de ransomware de abuse.ch y los distribuye a los agentes como una señal más del score. `FEED_ENABLED=false` por defecto; habilitarlo en un tenant pago exige ANTES una confirmación escrita de términos comerciales de abuse.ch/Spamhaus; la fuente va detrás de un puerto/adaptador para poder cambiarla |
 
-**Fuera de alcance**: sensor de red Zeek/Suricata y colector de sitio (fase 2); minifiltro, PPL/ELAM; agentes Linux/macOS; otros feeds (MISP, SigmaHQ, YARA) y reglas propuestas por IA; integración firewall/switch; certificado comercial; cluster/HA; verificación activa de backups.
+**Fuera de alcance**: sensor de red Zeek/Suricata y colector de sitio (fase 2); minifiltro, PPL/ELAM; agentes Linux/macOS; otros feeds (MISP, SigmaHQ, YARA) y reglas propuestas por IA; integración firewall/switch; certificado comercial (es un gate antes de vender, no código); actualización remota del agente; cluster/HA; verificación activa de backups.
 
 ## Capabilities
 
@@ -40,6 +40,7 @@ Las PyMEs sin SOC 24/7 se enteran del ransomware con todo cifrado: el cifrado ta
 - `mobile-approval` (E2): push, challenge firmado, escalamiento
 - `incident-reporting` (E2): plantilla + narrativa LLM opcional
 - `threat-intel-feed` (E2): descarga diaria de hashes de abuse.ch, distribución versionada a los agentes, coincidencia de hash como señal
+- `product-security` (E1 base, E2 aviso fuera de banda y acciones de emergencia): cuatro ojos para cambios que reducen protección, guardrails en el agente, sin auto-update remoto, secretos por archivo, consola restringible por red, CI seguro, `SECURITY.md` y runbook de compromiso, `ransim` solo para laboratorio. TOTP para todos los roles y bloqueo de login quedan en `tenant-management`; canarios fuera de carpetas sincronizadas, en `endpoint-detection`
 
 ### Modified Capabilities
 None (greenfield).
@@ -51,6 +52,7 @@ None (greenfield).
 - Política versionada empujada por el servidor y cacheada en el agente (rige sin red).
 - Canal saliente mTLS; el permit WFP usa IPs del servidor resueltas antes de aislar.
 - Contratos compartidos (OpenAPI + esquemas de eventos) generan tipos Go y TS.
+- El producto es un objetivo: el servidor puede caer, así que los límites que más importan viven en el binario del agente, y reducir protección exige dos personas.
 
 ## Affected Areas
 
@@ -60,9 +62,12 @@ None (greenfield).
 | `server/` | New | API, ingesta NATS, workers, migraciones |
 | `web/` | New | Next.js |
 | `mobile/` | New | Expo (E2) |
-| `contracts/` | New | OpenAPI + esquemas |
-| `deploy/` | New | `docker-compose.yml`, `.env.example`, proxy, backup |
-| `docs/` | New | Instalación, runbooks de piloto y rollback |
+| `contracts/` | New | OpenAPI + esquemas; `policyguard` (límites compartidos por agente y servidor) |
+| `deploy/` | New | `docker-compose.yml`, `.env.example`, proxy, backup, secretos por archivo |
+| `docs/` | New | Instalación, runbooks de piloto, rollback y compromiso de plataforma; modelo de amenazas |
+| `tools/ransim/` | New | Simulador de laboratorio, módulo aparte, nunca en el instalador |
+| `.github/` | New | CI con controles de seguridad, Dependabot, release con SBOM |
+| `SECURITY.md` | New | Política de divulgación |
 
 ## Risks
 
@@ -73,6 +78,7 @@ None (greenfield).
 | Archivos cifrados antes de aislar | Alta | Canarios + corte SMB primero; expectativa explícita con el cliente |
 | Defender marca al agente autofirmado | Media | Prueba temprana en piloto, exclusiones, S2 |
 | Tamaño y scope creep | Alta | Dos entregas, PRs encadenados |
+| Plano de control comprometido apaga la protección o aísla toda la flota | Media | `product-security`: cuatro ojos, guardrails en el agente, aviso fuera de banda, runbook de compromiso |
 
 ## Rollback Plan
 
@@ -84,8 +90,19 @@ None (greenfield).
 ## Dependencies
 
 - Servidor Linux con Docker y dominio/TLS alcanzable desde los endpoints
+- Prerrequisitos del cliente (van en los requisitos de la guía de instalación): salida 443 a `agents.<dominio>` SIN inspección TLS (regla de bypass en su firewall) y DNS estable
 - E2: cuentas Apple Developer y Firebase (push); API key de Claude opcional
-- E2: acceso a la API de abuse.ch (posible Auth-Key gratuita; a verificar en diseño)
+- E2: acceso a la API de abuse.ch (Auth-Key gratuita); confirmación escrita de términos comerciales antes de habilitarlo en un tenant pago
+- E2: relay SMTP para el aviso fuera de banda y el envío de reportes
+
+## Gates antes de vender
+
+No son tareas de código: bloquean el primer cliente pago.
+
+- [ ] Pentest de terceros
+- [ ] Revisión legal: Ley 25.326, DPA con cada cliente, posible inscripción de la base de datos ante la AAIP
+- [ ] Certificado de firma de código OV/EV comprado, con la clave fuera de las máquinas de desarrollo (S2)
+- [ ] Confirmación escrita de abuse.ch/Spamhaus, solo si se habilita el feed para un tenant pago
 
 ## Success Criteria
 
@@ -94,6 +111,8 @@ None (greenfield).
 - [ ] E1: agente con CPU promedio < 2% y RAM < 150 MB
 - [ ] E1: evento visible en web <= 10 s; test RLS: un tenant nunca ve datos de otro
 - [ ] E1: servidor levantado desde `.env.example` en Linux limpio en < 30 min
+- [ ] E1: el agente rechaza el 100% de los sobres de prueba bien firmados que violan los guardrails (allowlist por ruta, canarios apagados, umbrales o topes fuera de rango)
+- [ ] E1: ninguna política que reduce protección se firma sin un segundo aprobador; el CI corre `govulncheck`, `gosec`, `gitleaks` y `pnpm audit` desde el primer PR
 - [ ] E2: primera escritura a canario → aislamiento efectivo <= 5 s (p95), también sin servidor
 - [ ] E2: aislamiento sobrevive reinicio y kill del agente; canal de consola sigue abierto
 - [ ] E2: reporte base <= 60 s del aislamiento, sin LLM
@@ -103,7 +122,9 @@ None (greenfield).
 
 | Entrega | Líneas | PRs de <= 400 |
 |---|---|---|
-| 1 | 9.000 a 12.000 | 25 a 30 |
-| 2 | 6.500 a 9.000 | 17 a 22 |
+| 1 | 10.000 a 13.500 | 28 a 34 |
+| 2 | 7.000 a 9.500 | 18 a 24 |
+
+Incluye `product-security`: en E1 suma cuatro ojos, `policyguard`, bloqueo de login y CI de seguridad; en E2, el aviso por email.
 
 Muy por encima de 400 líneas: requiere PRs encadenados (`ask-on-risk`).
