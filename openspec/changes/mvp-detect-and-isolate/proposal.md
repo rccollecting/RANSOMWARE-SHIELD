@@ -22,9 +22,9 @@ Las PyMEs sin SOC 24/7 se enteran del ransomware con todo cifrado: el cifrado ta
 | Entrega | Incluye |
 |---|---|
 | **1. Detectar en sombra** | Agente (servicio Go): canarios, ETW (telemetría de eventos de Windows), señales de sabotaje (VSS, bcdedit, servicios de backup), Defender como señal. Score local por host. Modo sombra (registra qué HABRÍA hecho). Enrolamiento: URL del servidor + token de un solo uso al instalar, mTLS, heartbeat. Servidor Go + NATS JetStream + Postgres con RLS (Row-Level Security) por tenant. Web Next.js mínima (hosts, score, incidentes, etiqueta `protegido`). Deploy: `docker compose`, `.env.example`, proxy TLS, guía |
-| **2. Responder** | Aislamiento WFP (Windows Filtering Platform) escalonado y persistente; contención parcial (S3). Liberación firmada + break-glass offline. Kill switch. App Expo: push + aprobación con challenge firmado y biometría; escalamiento (S4). Auditoría inmutable. Reporte por plantilla inmediato + narrativa Claude opcional (S5) |
+| **2. Responder** | Aislamiento WFP (Windows Filtering Platform) escalonado y persistente; contención parcial (S3). Liberación firmada + break-glass offline. Kill switch. App Expo: push + aprobación con challenge firmado y biometría; escalamiento (S4). Auditoría inmutable. Reporte por plantilla inmediato + narrativa Claude opcional (S5). Feed comunitario mínimo: el servidor descarga a diario hashes de ransomware de abuse.ch y los distribuye a los agentes como una señal más del score |
 
-**Fuera de alcance**: sensor de red Zeek/Suricata y colector de sitio (fase 2); minifiltro, PPL/ELAM; agentes Linux/macOS; feeds comunitarios y reglas por IA; integración firewall/switch; certificado comercial; cluster/HA; verificación activa de backups.
+**Fuera de alcance**: sensor de red Zeek/Suricata y colector de sitio (fase 2); minifiltro, PPL/ELAM; agentes Linux/macOS; otros feeds (MISP, SigmaHQ, YARA) y reglas propuestas por IA; integración firewall/switch; certificado comercial; cluster/HA; verificación activa de backups.
 
 ## Capabilities
 
@@ -39,6 +39,7 @@ Las PyMEs sin SOC 24/7 se enteran del ransomware con todo cifrado: el cifrado ta
 - `host-isolation` (E2): WFP, contención parcial, liberación, break-glass, kill switch
 - `mobile-approval` (E2): push, challenge firmado, escalamiento
 - `incident-reporting` (E2): plantilla + narrativa LLM opcional
+- `threat-intel-feed` (E2): descarga diaria de hashes de abuse.ch, distribución versionada a los agentes, coincidencia de hash como señal
 
 ### Modified Capabilities
 None (greenfield).
@@ -84,6 +85,7 @@ None (greenfield).
 
 - Servidor Linux con Docker y dominio/TLS alcanzable desde los endpoints
 - E2: cuentas Apple Developer y Firebase (push); API key de Claude opcional
+- E2: acceso a la API de abuse.ch (posible Auth-Key gratuita; a verificar en diseño)
 
 ## Success Criteria
 
@@ -95,12 +97,13 @@ None (greenfield).
 - [ ] E2: primera escritura a canario → aislamiento efectivo <= 5 s (p95), también sin servidor
 - [ ] E2: aislamiento sobrevive reinicio y kill del agente; canal de consola sigue abierto
 - [ ] E2: reporte base <= 60 s del aislamiento, sin LLM
+- [ ] E2: un hash publicado en el feed llega a todos los agentes conectados en <= 24 h y su ejecución suma al score; si el feed falla, el agente sigue con la última versión
 
 ## Size Forecast (grueso, lo afina sdd-tasks)
 
 | Entrega | Líneas | PRs de <= 400 |
 |---|---|---|
 | 1 | 9.000 a 12.000 | 25 a 30 |
-| 2 | 6.000 a 8.000 | 15 a 20 |
+| 2 | 6.500 a 9.000 | 17 a 22 |
 
 Muy por encima de 400 líneas: requiere PRs encadenados (`ask-on-risk`).
