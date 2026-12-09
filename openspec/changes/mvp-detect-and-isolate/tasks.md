@@ -193,12 +193,12 @@ Tests: `go test ./internal/adapters/store/...` (puro Go, ubuntu).
 ### PR 1.9 Esqueleto `shieldd`, migraciones base y arnés de integración (~380 líneas, depende de: 1.1)
 Meta: binario con subcomandos, salud, config con error claro y Postgres de test.
 Specs: `control-plane-deployment` "Variable obligatoria faltante", "Salud y guía"; `tenant-management` base.
-- [ ] 1.9.1 Crear `server/cmd/shieldd/main.go` con subcomandos `api|ingest|worker|migrate|pki` (solo `api` y `migrate` activos)
-- [ ] 1.9.2 Crear `server/internal/app/config.go`: lee env, falla nombrando la variable faltante
-- [ ] 1.9.3 Crear endpoint `/healthz` y `/readyz` (chequea Postgres)
-- [ ] 1.9.4 Crear `server/migrations/0001_base.sql` (goose): roles `shield_owner` y `shield_app`, tablas `tenants`, `users`, `hosts`
-- [ ] 1.9.5 Crear arnés `server/internal/testutil/pg.go` con testcontainers-go (tag `integration`)
-- [ ] 1.9.6 Test: config sin `POSTGRES_PASSWORD` ni `POSTGRES_PASSWORD_FILE` falla con el nombre de la variable (la resolución de secretos está en 1.9b); migrate aplica sobre Postgres real
+- [x] 1.9.1 Crear `server/cmd/shieldd/main.go` con subcomandos `api|ingest|worker|migrate|pki` (solo `api` y `migrate` activos)
+- [x] 1.9.2 Crear `server/internal/app/config.go`: lee env, falla nombrando la variable faltante
+- [x] 1.9.3 Crear endpoint `/healthz` y `/readyz` (chequea Postgres)
+- [x] 1.9.4 Crear `server/migrations/0001_base.sql` (goose): roles `shield_owner` y `shield_app`, tablas `tenants`, `users`, `hosts`
+- [x] 1.9.5 Crear arnés `server/internal/testutil/pg.go` con testcontainers-go (tag `integration`)
+- [x] 1.9.6 Test: config sin `POSTGRES_PASSWORD` ni `POSTGRES_PASSWORD_FILE` falla con el nombre de la variable (la resolución de secretos está en 1.9b); migrate aplica sobre Postgres real
 Tests: unit de config en CI; integración con Docker en CI ubuntu.
 
 ### PR 1.9b Secretos por archivo `*_FILE` y arranque seguro (~300 líneas, depende de: 1.9)
