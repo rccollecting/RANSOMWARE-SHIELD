@@ -493,10 +493,10 @@ Límite conocido: imágenes de más de 100 MB no se hashean; quedan con `Unhashe
 ### PR 1.29 Cliente de enrolamiento y claves DPAPI (~350 líneas, depende de: 1.8, 1.15)
 Meta: el agente se enrola y guarda identidad cifrada.
 Specs: `agent-enrollment` "Enrolamiento exitoso".
-- [ ] 1.29.1 Test primero: contra un servidor httptest, el cliente genera CSR, recibe respuesta, verifica la política firmada y borra el token
-- [ ] 1.29.2 Crear `agent/internal/app/enroll.go` (flujo del design §9.4)
-- [ ] 1.29.3 Crear `adapters/windows/svc/dpapi.go` (cifrado de clave TLS P-256 y seed nkey con DPAPI de máquina)
-- [ ] 1.29.4 Soportar `SERVER_URL` y `SERVER_CA_PIN` opcional
+- [x] 1.29.1 Test primero: contra un servidor httptest, el cliente genera CSR, recibe respuesta, verifica la política firmada y borra el token
+- [x] 1.29.2 Crear `agent/internal/app/enroll.go` (flujo del design §9.4)
+- [x] 1.29.3 Crear `adapters/windows/svc/dpapi.go` (cifrado de clave TLS P-256 y seed nkey con DPAPI de máquina)
+- [x] 1.29.4 Soportar `SERVER_URL` y `SERVER_CA_PIN` opcional
 Tests: flujo en Linux con fake de cifrado; DPAPI en integración Windows.
 
 ### PR 1.30 Canal NATS del agente, outbox y heartbeat (~390 líneas, depende de: 1.8, 1.16, 1.17, 1.29)
