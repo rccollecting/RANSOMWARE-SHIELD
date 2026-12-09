@@ -148,8 +148,8 @@ func TestFileParserBoundsItsMaps(t *testing.T) {
 	for i := 0; i < maxTrackedObjects*3; i++ {
 		p.Parse(fileRec(12, 1, createData(uint64(i+1), 1<<24, `\Device\X\f`)))
 	}
-	if len(p.byObject) > maxTrackedObjects {
-		t.Fatalf("tracked %d objects, cap %d", len(p.byObject), maxTrackedObjects)
+	if p.byObject.len() > maxTrackedObjects {
+		t.Fatalf("tracked %d objects, cap %d", p.byObject.len(), maxTrackedObjects)
 	}
 }
 

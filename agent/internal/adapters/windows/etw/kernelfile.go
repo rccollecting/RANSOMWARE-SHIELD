@@ -48,8 +48,7 @@ const (
 // emit events by themselves. READ (0x100) is deliberately absent.
 const FileKeywords uint64 = 0x10 | 0x80 | 0x200 | 0x400 | 0x800 | 0x1000
 
-// maxTrackedObjects bounds each path map. Close events are not enabled, so
-// entries are never released individually; when a map fills it is reset.
+// maxTrackedObjects bounds each path cache (LRU, see pathCache).
 const maxTrackedObjects = 1 << 15
 
 // FileOp is the kind of file activity.
@@ -75,33 +74,59 @@ type FileEvent struct {
 }
 
 // FileParser turns Kernel-File records into FileEvent. Write events carry no
-// path, so it remembers FileObject and FileKey names from Create/NameCreate.
+// path, so it remembers FileObject and FileKey names from Create/NameCreate in
+// bounded LRU caches. Eviction pressure is visible through Evictions and the
+// pressure handler, because an attacker could flood creates to push mappings
+// out and make later writes arrive without a path (sensor degradation).
 // It is not safe for concurrent use; call it from the session handler.
 type FileParser struct {
-	byObject map[uint64]string
-	byKey    map[uint64]string
+	byObject *pathCache
+	byKey    *pathCache
+
+	pressure     func(totalEvictions uint64)
+	pressureStep uint64
+	nextPressure uint64
 }
 
 // NewFileParser returns an empty parser.
-func NewFileParser() *FileParser {
-	return &FileParser{byObject: map[uint64]string{}, byKey: map[uint64]string{}}
+func NewFileParser() *FileParser { return newFileParserCap(maxTrackedObjects) }
+
+func newFileParserCap(capacity int) *FileParser {
+	p := &FileParser{byObject: newPathCache(capacity), byKey: newPathCache(capacity)}
+	p.pressureStep = uint64(max(capacity/2, 1))
+	p.nextPressure = p.pressureStep
+	return p
 }
 
-func remember(m map[uint64]string, k uint64, v string) {
+// Evictions is the total number of path mappings evicted so far.
+func (p *FileParser) Evictions() uint64 { return p.byObject.evictions + p.byKey.evictions }
+
+// SetPressureHandler registers fn, called with the cumulative eviction count
+// each time it crosses another half of the cache capacity. A sustained stream
+// of calls means mappings are being lost faster than they are used: the
+// owner should report the file sensor as degraded.
+func (p *FileParser) SetPressureHandler(fn func(totalEvictions uint64)) { p.pressure = fn }
+
+func (p *FileParser) remember(c *pathCache, k uint64, v string) {
 	if k == 0 || v == "" {
 		return
 	}
-	if len(m) >= maxTrackedObjects {
-		clear(m)
+	if c.put(k, v) {
+		for p.Evictions() >= p.nextPressure {
+			if p.pressure != nil {
+				p.pressure(p.nextPressure)
+			}
+			p.nextPressure += p.pressureStep
+		}
 	}
-	m[k] = v
 }
 
 func (p *FileParser) lookup(obj, key uint64) string {
-	if s, ok := p.byObject[obj]; ok {
+	if s, ok := p.byObject.get(obj); ok {
 		return s
 	}
-	return p.byKey[key]
+	s, _ := p.byKey.get(key)
+	return s
 }
 
 // Parse returns the event for r, or false when r is not a create, write,
@@ -117,7 +142,7 @@ func (p *FileParser) Parse(r Record) (FileEvent, bool) {
 		key := rd.pointer()
 		name := rd.wstring()
 		if !rd.bad && r.ID == fileEvNameCreate {
-			remember(p.byKey, key, name)
+			p.remember(p.byKey, key, name)
 		}
 		return FileEvent{}, false
 
@@ -132,7 +157,7 @@ func (p *FileParser) Parse(r Record) (FileEvent, bool) {
 		if rd.bad {
 			return FileEvent{}, false
 		}
-		remember(p.byObject, obj, name)
+		p.remember(p.byObject, obj, name)
 		if r.ID == fileEvCreate {
 			return FileEvent{}, false // opens are far too frequent; creation is event 30
 		}
@@ -170,8 +195,8 @@ func (p *FileParser) Parse(r Record) (FileEvent, bool) {
 			return ev, true
 		}
 		ev.Op, ev.OldPath = FileRename, p.lookup(obj, key)
-		remember(p.byObject, obj, path)
-		remember(p.byKey, key, path)
+		p.remember(p.byObject, obj, path)
+		p.remember(p.byKey, key, path)
 		return ev, true
 	}
 	return FileEvent{}, false
