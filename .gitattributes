@@ -16,3 +16,6 @@
 *.zip binary
 *.exe binary
 *.dll binary
+
+# Código generado desde contracts/openapi: colapsado en los diffs de GitHub
+contracts/gen/** linguist-generated=true

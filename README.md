@@ -19,11 +19,27 @@ Plataforma de ciberseguridad automatizada: detecta comportamiento de ransomware 
 ## Estructura
 
 ```
+agent/                 Agente de endpoint (Go; adaptadores Windows)
+server/                Plano de control (Go)
+contracts/             OpenAPI y tipos generados (contracts/gen/**)
+tools/ransim/          Simulador de laboratorio (módulo aparte, tag ransimlab)
+web/  mobile/          Consola web y app mobile (pnpm workspaces)
+go.work                Une los módulos Go
 openspec/              Especificaciones y cambios (SDD)
-├── config.yaml        Configuración del proyecto
-├── specs/             Especificaciones vigentes
-└── changes/           Cambios en curso y archivados
+docs/                  Modelo de amenazas y documentación
 ```
+
+## Comandos de test
+
+| Qué | Comando |
+|---|---|
+| Unit del agente (cualquier SO) | `cd agent && go test ./internal/domain/... ./internal/app/...` |
+| Agente completo (Windows) | `cd agent && go test ./...` |
+| Unit del servidor | `cd server && go test ./...` |
+| Lint Go | `golangci-lint run ./...` en cada módulo Go |
+| Lint y tipos TS | `pnpm -r lint` y `pnpm -r typecheck` |
+
+Se usa pnpm 12 vía corepack (`packageManager` fijado en `package.json`).
 
 ## Seguridad del repositorio
 

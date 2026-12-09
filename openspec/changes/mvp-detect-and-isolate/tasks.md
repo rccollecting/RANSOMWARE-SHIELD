@@ -64,13 +64,13 @@ Criterio de cierre E1 (proposal): Critical en sombra <= 2 s p95, <= 1 Critical f
 ### PR 1.1a Bootstrap del monorepo y CI base (~330 líneas, depende de: nada)
 Meta: repo listo en GitHub: módulos, workspaces, lint, tests y CI verde con un test humo por módulo, con permisos mínimos y acciones fijadas por SHA desde el primer commit.
 Specs: habilita todas; `control-plane-deployment` "Secretos fuera del repositorio"; `product-security` "Desarrollo seguro en CI" (permisos y fijación por SHA).
-- [ ] 1.1a.1 Crear `go.work`, `agent/go.mod`, `server/go.mod`, `contracts/gen/go/go.mod` con un `doc.go` y un test humo en cada uno
-- [ ] 1.1a.2 Crear `pnpm-workspace.yaml`, `package.json` raíz con scripts `lint` y `typecheck`, `web/` y `mobile/` vacíos con `package.json` mínimo
-- [ ] 1.1a.3 Crear `.golangci.yml` y `tools/` con `go.mod` para `ransim` (solo `main.go` vacío bajo `//go:build ransimlab`)
-- [ ] 1.1a.4 Crear `.github/workflows/ci.yml` con `permissions: contents: read` a nivel workflow: job ubuntu (golangci-lint, `go test` de server y dominio del agente, `pnpm -r lint` y `typecheck`) y job windows (solo `go build` y `go test ./...` del agente con `GOOS=windows`). Todo `uses:` apunta a un SHA completo con el tag en comentario
-- [ ] 1.1a.5 Modificar `.gitignore`: agregar `*.nk`, `*.creds`, `*.p8`, `*service-account*.json` y `deploy/secrets/*` (salvo su README)
-- [ ] 1.1a.6 Marcar `contracts/gen/**` como `linguist-generated` en `.gitattributes`
-- [ ] 1.1a.7 Modificar `README.md` con la estructura del monorepo y los comandos de test del design §14
+- [x] 1.1a.1 Crear `go.work`, `agent/go.mod`, `server/go.mod`, `contracts/gen/go/go.mod` con un `doc.go` y un test humo en cada uno
+- [x] 1.1a.2 Crear `pnpm-workspace.yaml`, `package.json` raíz con scripts `lint` y `typecheck`, `web/` y `mobile/` vacíos con `package.json` mínimo
+- [x] 1.1a.3 Crear `.golangci.yml` y `tools/` con `go.mod` para `ransim` (solo `main.go` vacío bajo `//go:build ransimlab`)
+- [x] 1.1a.4 Crear `.github/workflows/ci.yml` con `permissions: contents: read` a nivel workflow: job ubuntu (golangci-lint, `go test` de server y dominio del agente, `pnpm -r lint` y `typecheck`) y job windows (solo `go build` y `go test ./...` del agente con `GOOS=windows`). Todo `uses:` apunta a un SHA completo con el tag en comentario
+- [x] 1.1a.5 Modificar `.gitignore`: agregar `*.nk`, `*.creds`, `*.p8`, `*service-account*.json` y `deploy/secrets/*` (salvo su README)
+- [x] 1.1a.6 Marcar `contracts/gen/**` como `linguist-generated` en `.gitattributes`
+- [x] 1.1a.7 Modificar `README.md` con la estructura del monorepo y los comandos de test del design §14
 Tests: los tests humo corren verdes en CI en ubuntu y windows. Un PR de prueba con un error de lint hace fallar el job.
 
 ### PR 1.1b CI de seguridad y desarrollo seguro (~270 líneas, depende de: 1.1a)

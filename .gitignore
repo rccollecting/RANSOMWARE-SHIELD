@@ -66,3 +66,12 @@ docker-compose.override.yml
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ── Claves y credenciales de infraestructura (NUNCA al repo) ───
+*.nk
+*.creds
+*.p8
+*service-account*.json
+!deploy/secrets/
+deploy/secrets/*
+!deploy/secrets/README.md
