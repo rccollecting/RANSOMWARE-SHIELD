@@ -158,6 +158,8 @@ func TestSignalFamilies(t *testing.T) {
 		domain.DefenderCFABlock:       domain.FamilyDefender,
 		domain.IntelHashMatch:         domain.FamilyIntel,
 		domain.AgentTamper:            domain.FamilyTamper,
+		domain.SensorDegraded:         domain.FamilyTamper,
+		domain.DefenseEvasion:         domain.FamilySabotage,
 		domain.CanaryModified:         domain.FamilyCanary,
 	}
 	for typ := range domain.DefaultWeights() {
@@ -419,5 +421,52 @@ func TestOldSignalsPrunedFromWindow(t *testing.T) {
 	a := e.Observe(sig(domain.BackupServiceStopped, late), late)
 	if a.Score != 36 {
 		t.Fatalf("only the fresh signal counts, got %d", a.Score)
+	}
+}
+
+// A degraded sensor is a weak hint, not an alarm: however many arrive, alone
+// they never reach High.
+func TestSensorDegradedAloneNeverReachesHigh(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	var a domain.Assessment
+	for range 200 {
+		a = e.Observe(sig(domain.SensorDegraded, t0), t0)
+	}
+	if a.Score == 0 || a.Level >= domain.LevelHigh {
+		t.Fatalf("sensor_degraded alone: score=%d level=%v", a.Score, a.Level)
+	}
+}
+
+func TestDefenseEvasionIsSabotageFamilyBelowCriticalAlone(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	a := observeAll(e, t0, domain.DefenseEvasion, domain.DefenseEvasion)
+	if a.Score == 0 || a.Level >= domain.LevelCritical {
+		t.Fatalf("defense_evasion alone: score=%d level=%v", a.Score, a.Level)
+	}
+}
+
+func TestEvidenceIsBounded(t *testing.T) {
+	t.Parallel()
+	long := string(make([]rune, 1000))
+	kv := []string{"count", "250", "folders", "7", long, "x", "k", long}
+	for i := 0; i < 40; i++ {
+		kv = append(kv, "key"+string(rune('a'+i%26))+string(rune('a'+i/26)), "v")
+	}
+	ev := domain.NewEvidence(kv...)
+	if ev["count"] != "250" || ev["folders"] != "7" {
+		t.Fatalf("evidence = %v", ev)
+	}
+	if len(ev) > domain.MaxEvidenceKeys {
+		t.Fatalf("%d keys, max %d", len(ev), domain.MaxEvidenceKeys)
+	}
+	for k, v := range ev {
+		if len(k) > domain.MaxEvidenceKeyLen || len(v) > domain.MaxEvidenceValueLen {
+			t.Fatalf("unbounded entry %q (%d) = %d bytes", k[:10], len(k), len(v))
+		}
+	}
+	if domain.NewEvidence() != nil || domain.NewEvidence("odd") != nil {
+		t.Fatal("empty or unpaired input must give nil evidence")
 	}
 }

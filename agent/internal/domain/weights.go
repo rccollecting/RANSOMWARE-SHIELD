@@ -30,5 +30,7 @@ func DefaultWeights() map[SignalType]Weight {
 		BackupServiceStopped:   {Severity: 0.6, Confidence: 0.6, Cap: 0.60},
 		AgentTamper:            {Severity: 0.7, Confidence: 0.7, Cap: 0.60},
 		IntelHashMatch:         {Severity: 0.9, Confidence: 0.85, Cap: 0.85},
+		SensorDegraded:         {Severity: 0.3, Confidence: 0.5, Cap: 0.30},
+		DefenseEvasion:         {Severity: 0.7, Confidence: 0.6, Cap: 0.60},
 	}
 }

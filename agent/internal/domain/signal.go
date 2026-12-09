@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"time"
+	"unicode/utf8"
+)
 
 // SignalType names a kind of evidence a sensor can emit.
 type SignalType string
@@ -21,6 +24,11 @@ const (
 	BackupServiceStopped   SignalType = "backup_service_stopped"
 	AgentTamper            SignalType = "agent_tamper"
 	IntelHashMatch         SignalType = "intel_hash_match"
+	// SensorDegraded: a sensor lost fidelity (for example ETW path-map eviction
+	// under a create flood). Weak on its own; never reaches High alone.
+	SensorDegraded SignalType = "sensor_degraded"
+	// DefenseEvasion: tampering with logs or other defences (event log clearing).
+	DefenseEvasion SignalType = "defense_evasion"
 )
 
 // Family groups signal types that witness the same behavior. Corroboration
@@ -47,13 +55,13 @@ func (t SignalType) Family() Family {
 	case RansomNoteCreated:
 		return FamilyRansomNote
 	case ShadowCopyDeleteCmd, BackupCatalogDeleteCmd, BcdeditRecoveryOff,
-		ShadowCopyCountDrop, BackupServiceStopped, DefenderTamper:
+		ShadowCopyCountDrop, BackupServiceStopped, DefenderTamper, DefenseEvasion:
 		return FamilySabotage
 	case DefenderDetection, DefenderCFABlock:
 		return FamilyDefender
 	case IntelHashMatch:
 		return FamilyIntel
-	case AgentTamper:
+	case AgentTamper, SensorDegraded:
 		return FamilyTamper
 	case CanaryModified:
 		return FamilyCanary
@@ -77,4 +85,40 @@ type Signal struct {
 	// variants such as Defender's ransomware family versus other detections.
 	Severity   float64
 	Confidence float64
+	// Evidence is optional bounded context for the report (for example the
+	// operation count and folder count of a file burst). Build it with
+	// NewEvidence so it stays within the bounds below.
+	Evidence map[string]string
+}
+
+// Evidence bounds: a sensor cannot inflate events with unbounded context.
+const (
+	MaxEvidenceKeys     = 8
+	MaxEvidenceKeyLen   = 32
+	MaxEvidenceValueLen = 128
+)
+
+// NewEvidence builds a bounded evidence map from key, value pairs. Extra keys
+// beyond MaxEvidenceKeys are dropped and long keys or values truncated. It
+// returns nil for no pairs or an odd number of arguments.
+func NewEvidence(kv ...string) map[string]string {
+	if len(kv) == 0 || len(kv)%2 != 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(kv)/2, MaxEvidenceKeys))
+	for i := 0; i < len(kv) && len(out) < MaxEvidenceKeys; i += 2 {
+		out[truncate(kv[i], MaxEvidenceKeyLen)] = truncate(kv[i+1], MaxEvidenceValueLen)
+	}
+	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
 }
