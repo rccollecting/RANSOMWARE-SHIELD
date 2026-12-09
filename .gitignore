@@ -1,0 +1,68 @@
+# ── Secretos y credenciales (NUNCA al repo) ────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+secrets/
+credentials*.json
+
+# ── Datos sensibles de seguridad (NUNCA al repo) ───────────────
+# Capturas de red: contienen tráfico real de clientes
+*.pcap
+*.pcapng
+*.cap
+# Muestras de malware: GitHub las bloquea y exponen a terceros
+samples/
+malware-samples/
+*.malware
+*.vir
+quarantine/
+
+# ── Infraestructura local de agentes (rutas de la máquina) ─────
+.atl/
+
+# ── Dependencias y builds ──────────────────────────────────────
+node_modules/
+dist/
+build/
+out/
+coverage/
+.next/
+.expo/
+.turbo/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+bin/
+obj/
+target/
+vendor/
+
+# ── Logs y datos locales ───────────────────────────────────────
+*.log
+logs/
+/data/
+*.sqlite
+*.db
+
+# ── Docker / despliegue local ──────────────────────────────────
+docker-compose.override.yml
+.docker-data/
+
+# ── Editores y sistema operativo ───────────────────────────────
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
