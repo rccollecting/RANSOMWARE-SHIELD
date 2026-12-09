@@ -304,11 +304,12 @@ Tests: integración Postgres; unit del formato versionado.
 ### PR 1.14 NATS: cuentas por tenant y emisor de JWT (~380 líneas, depende de: 1.13)
 Meta: modo operador, cuenta por tenant y JWT de usuario con permisos por subject.
 Specs: `tenant-management` "Atribución por credencial"; `control-plane-deployment` "Bus no disponible" (base).
-- [ ] 1.14.1 Test primero (integración, NATS real): agente del tenant A no publica ni suscribe en subjects de B ni de otro agente
-- [ ] 1.14.2 Crear `server/internal/adapters/natsx/accounts.go`: alta de cuenta por tenant, cuenta `SHIELD`
-- [ ] 1.14.3 Crear emisor de JWT de usuario para nkey pública con permisos `evt.<agent>.*`, `hb.<agent>`, `rpc.*`, `cmd.<agent>`, `ctl.broadcast`
-- [ ] 1.14.4 Crear config base de NATS en `deploy/nats/nats.conf` (resolver, JetStream)
-- [ ] 1.14.5 Si el resolver en modo operador falla [NV], registrar el hallazgo y evaluar auth callout (decisión en el PR)
+- [x] 1.14.1 Test primero (integración, NATS real): agente del tenant A no publica ni suscribe en subjects de B ni de otro agente
+- [x] 1.14.2 Crear `server/internal/adapters/natsx/accounts.go`: alta de cuenta por tenant, cuenta `SHIELD`
+- [x] 1.14.3 Crear emisor de JWT de usuario para nkey pública con permisos `evt.<agent>.*`, `hb.<agent>`, `rpc.*`, `cmd.<agent>`, `ctl.broadcast`
+- [x] 1.14.4 Crear config base de NATS en `deploy/nats/nats.conf` (resolver, JetStream)
+- [x] 1.14.5 Si el resolver en modo operador falla [NV], registrar el hallazgo y evaluar auth callout (decisión en el PR)
+  - Hallazgo [NV] resuelto (2026-12-09): el resolver `full` en modo operador funciona con nats-server 2.15.3 (imagen fijada por digest). Las cuentas se registran en caliente con `$SYS.REQ.CLAIMS.UPDATE` desde un usuario de la cuenta de sistema, y el test de integración corre contra `deploy/nats/nats.conf` real. No hace falta auth callout. Pendiente fuera de este PR: wss a través de Caddy (design 04).
 Tests: `go test -tags=integration` con testcontainers NATS.
 
 ### PR 1.15 Enrolamiento: tokens y endpoint (~390 líneas, depende de: 1.2, 1.12, 1.13, 1.14)
