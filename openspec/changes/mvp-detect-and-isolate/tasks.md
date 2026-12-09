@@ -172,10 +172,10 @@ Tests: el replay corre en ubuntu.
 ### PR 1.8 Store bbolt: outbox, política, estado (~350 líneas, depende de: 1.6)
 Meta: persistencia local que sobrevive reinicios.
 Specs: `agent-enrollment` "Persistencia ante reinicio", "Entrega de eventos tras reconexión" (orden y dedupe); `risk-scoring` "Servidor inalcanzable".
-- [ ] 1.8.1 Test primero: reabrir el archivo conserva identidad, política y cola; 50 eventos salen en orden con UUID estable
-- [ ] 1.8.2 Crear `agent/internal/adapters/store/` (bbolt: buckets outbox, policy, state, identity)
-- [ ] 1.8.3 Implementar `EventSink` respaldado por outbox con reintento y marca de enviado
-- [ ] 1.8.4 `PolicyStore` que re-verifica la política al cargar (usa `ApplyPolicy` de 1.5b: firma y guardrails)
+- [x] 1.8.1 Test primero: reabrir el archivo conserva identidad, política y cola; 50 eventos salen en orden con UUID estable
+- [x] 1.8.2 Crear `agent/internal/adapters/store/` (bbolt: buckets outbox, policy, state, identity)
+- [x] 1.8.3 Implementar `EventSink` respaldado por outbox con reintento y marca de enviado
+- [x] 1.8.4 `PolicyStore` que re-verifica la política al cargar (usa `ApplyPolicy` de 1.5b: firma y guardrails)
 Tests: `go test ./internal/adapters/store/...` (puro Go, corre en ubuntu).
 
 ### PR 1.8b Auditoría local del agente (~300 líneas, depende de: 1.8, 1.5b)
