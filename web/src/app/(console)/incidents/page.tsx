@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { IncidentTable } from "@/components/incidents/IncidentParts";
-import { Empty, Loading, PageHeader, PollStatus } from "@/components/States";
+import { Empty, LiveIndicator, Loading, PageHeader, PollStatus } from "@/components/States";
 import { api } from "@/lib/api";
 import { STATUS_LABEL } from "@/lib/format";
 import { usePolling } from "@/lib/usePolling";
@@ -40,21 +40,26 @@ function Incidents() {
     if (v) next.set("status", v);
     else next.delete("status");
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname);
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
   const incidents = poll.data?.incidents;
+  const hostName = hostId ? incidents?.[0]?.hostname : undefined;
 
   return (
     <>
-      <PageHeader title="Incidentes" />
-      <div className="filters">
-        <div className="segmented" role="group" aria-label="Filtrar por estado">
+      <PageHeader
+        title="Incidentes"
+        description="Cada incidente agrupa las decisiones del agente sobre un equipo. Revisalo y clasificalo como resuelto o falso positivo."
+        actions={<LiveIndicator updatedAt={poll.updatedAt} stale={poll.stale} />}
+      />
+      <div className="toolbar">
+        <div className="chips" role="group" aria-label="Filtrar por estado">
           {FILTERS.map((f) => (
             <button
               key={f.value || "all"}
               type="button"
-              className={f.value === status ? "active" : undefined}
+              className="chip"
               aria-pressed={f.value === status}
               onClick={() => setStatus(f.value)}
             >
@@ -63,8 +68,9 @@ function Incidents() {
           ))}
         </div>
         {hostId && (
-          <span className="muted">
-            Filtrado por host · <Link href={status ? `/incidents/?status=${status}` : "/incidents/"}>quitar filtro</Link>
+          <span className="tag">
+            Equipo: {hostName ?? "seleccionado"} ·{" "}
+            <Link href={status ? `/incidents/?status=${status}` : "/incidents/"}>quitar filtro</Link>
           </span>
         )}
       </div>
@@ -78,7 +84,7 @@ function Incidents() {
       />
       {incidents &&
         (incidents.length === 0 ? (
-          <Empty>
+          <Empty icon={status ? "search" : "shield"}>
             {status ? `No hay incidentes en estado «${STATUS_LABEL[status]}».` : "No hay incidentes. Buena noticia."}
           </Empty>
         ) : (

@@ -41,9 +41,16 @@ function Summary({ info }: { info: PolicyInfo }) {
             <dt>Aplicación</dt>
             <dd>
               {info.hosts_applied} de {info.hosts_total} hosts ({pct} %)
-              <progress className="progress" max={Math.max(info.hosts_total, 1)} value={info.hosts_applied}>
-                {pct} %
-              </progress>
+              <span
+                className="progress-bar"
+                role="progressbar"
+                aria-label="Hosts con la versión vigente"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={pct}
+              >
+                <span style={{ width: `${pct}%` }} />
+              </span>
             </dd>
           </div>
         </dl>
@@ -206,12 +213,18 @@ export default function PolicyPage() {
 
   return (
     <>
-      <PageHeader title="Política">
-        {canEdit && info && (
-          <button type="button" className="btn" onClick={() => setEditing((v) => !v)}>
-            {editing ? "Cerrar el editor" : "Editar"}
-          </button>
-        )}
+      <PageHeader
+        title="Política"
+        description="Qué detecta el agente y cómo responde. Cada cambio publica una versión firmada que los agentes aplican en el próximo heartbeat."
+        actions={
+          canEdit && info ? (
+            <button type="button" className={editing ? "btn" : "btn btn-primary"} onClick={() => setEditing((v) => !v)}>
+              {editing ? "Cerrar el editor" : "Editar"}
+            </button>
+          ) : undefined
+        }
+      >
+        {info && <span className="tag">v{info.version}</span>}
       </PageHeader>
       <PollStatus
         loading={poll.loading}

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { api, setCsrfToken } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDayTime } from "@/lib/format";
 import { can } from "@/lib/roles";
 import { HOST_OFFLINE, HOST_ONLINE } from "@/test/fixtures";
 import { mockFetch } from "@/test/mockFetch";
@@ -33,7 +33,7 @@ describe("lista de hosts", () => {
     render(<HostTable hosts={[HOST_OFFLINE]} />);
     const row = screen.getByRole("row", { name: /DC-01/ });
     expect(within(row).getByText(/Sin contacto/)).toBeInTheDocument();
-    expect(within(row).getByText(formatDateTime(HOST_OFFLINE.last_seen_at))).toBeInTheDocument();
+    expect(within(row).getByText(formatDayTime(HOST_OFFLINE.last_seen_at))).toBeInTheDocument();
     expect(within(row).getByText("Protegido")).toBeInTheDocument();
   });
 });

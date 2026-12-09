@@ -1,7 +1,7 @@
 "use client";
 
 import type { Level } from "@shield/contracts";
-import { useId, useMemo, useState, type MouseEvent } from "react";
+import { useId, useMemo, useState, type PointerEvent } from "react";
 import { LEVEL_LABEL, formatDateTime, formatDayTime, formatTime } from "@/lib/format";
 
 export interface ScorePoint {
@@ -88,7 +88,7 @@ export function ScoreChart({
       ? "Sin decisiones en el período."
       : `Score máximo ${max}, último ${last?.score ?? 0} (${last ? LEVEL_LABEL[last.level] : ""}).`;
 
-  function onMove(e: MouseEvent<SVGRectElement>) {
+  function onMove(e: PointerEvent<SVGRectElement>) {
     if (sorted.length === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const px = PAD.left + ((e.clientX - rect.left) / rect.width) * PW;
@@ -113,6 +113,7 @@ export function ScoreChart({
 
   return (
     <figure className="chart">
+      <div className="chart-scroll">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
@@ -188,11 +189,13 @@ export function ScoreChart({
           width={PW}
           height={PH}
           fill="transparent"
-          onMouseMove={onMove}
-          onMouseLeave={() => setHover(null)}
+          onPointerMove={onMove}
+          onPointerDown={onMove}
+          onPointerLeave={() => setHover(null)}
         />
       </svg>
-      <figcaption className="muted">{summary}</figcaption>
+      </div>
+      <figcaption className="muted small">{summary}</figcaption>
     </figure>
   );
 }

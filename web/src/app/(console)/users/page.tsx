@@ -2,7 +2,9 @@
 
 import type { Role, User } from "@shield/contracts";
 import { useState, type FormEvent } from "react";
+import { Icon } from "@/components/Icon";
 import { Empty, ErrorMessage, NoPermission, PageHeader, PollStatus } from "@/components/States";
+import { useToast } from "@/components/Toast";
 import { isCancelled, useTotp } from "@/components/TotpProvider";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { ROLE_LABEL, formatDateTime } from "@/lib/format";
@@ -12,7 +14,7 @@ import { usePolling } from "@/lib/usePolling";
 
 const MIN_PASSWORD = 12;
 
-function CreateUserForm({ onCreated }: { onCreated: () => Promise<void> }) {
+function CreateUserForm({ onCreated, onCancel }: { onCreated: () => Promise<void>; onCancel: () => void }) {
   const runWithTotp = useTotp();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("viewer");
@@ -102,9 +104,14 @@ function CreateUserForm({ onCreated }: { onCreated: () => Promise<void> }) {
           {done}
         </div>
       )}
-      <button type="submit" className="btn btn-primary" disabled={busy}>
-        Crear usuario
-      </button>
+      <div className="form-buttons">
+        <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+          {done ? "Cerrar" : "Cancelar"}
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          Crear usuario
+        </button>
+      </div>
     </form>
   );
 }
@@ -121,8 +128,9 @@ function Users() {
   const { user: me } = useSession();
   const runWithTotp = useTotp();
   const poll = usePolling("users", () => api.users(), 15000);
+  const notify = useToast();
   const [error, setError] = useState<ApiError | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const users = poll.data?.users;
   const now = poll.updatedAt?.getTime() ?? 0;
@@ -130,10 +138,9 @@ function Users() {
   async function act(u: User, label: string, fn: () => Promise<unknown>) {
     setBusy(u.id);
     setError(null);
-    setNotice(null);
     try {
       await fn();
-      setNotice(`${label}: ${u.email}.`);
+      notify(`${label}: ${u.email}.`);
       await poll.refresh();
     } catch (e) {
       if (!isCancelled(e)) setError(toApiError(e));
@@ -170,15 +177,23 @@ function Users() {
 
   return (
     <>
-      <PageHeader title="Usuarios" />
-      <section className="card">
-        <h2>Nuevo usuario</h2>
-        <CreateUserForm onCreated={poll.refresh} />
-      </section>
-      {notice && (
-        <div className="alert alert-ok" role="status">
-          {notice}
-        </div>
+      <PageHeader
+        title="Usuarios"
+        description="Quién entra a la consola y con qué rol. Todos usan contraseña y código TOTP."
+        actions={
+          !adding ? (
+            <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+              <Icon name="plus" size={18} />
+              Nuevo usuario
+            </button>
+          ) : undefined
+        }
+      />
+      {adding && (
+        <section className="card">
+          <h2>Nuevo usuario</h2>
+          <CreateUserForm onCreated={poll.refresh} onCancel={() => setAdding(false)} />
+        </section>
       )}
       <ErrorMessage error={error} />
       <PollStatus
@@ -194,7 +209,7 @@ function Users() {
           <Empty>No hay usuarios.</Empty>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-responsive">
               <thead>
                 <tr>
                   <th scope="col">Email</th>
@@ -202,7 +217,9 @@ function Users() {
                   <th scope="col">TOTP</th>
                   <th scope="col">Estado</th>
                   <th scope="col">Último ingreso</th>
-                  <th scope="col">Acciones</th>
+                  <th scope="col">
+                    <span className="sr-only">Acciones</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -217,7 +234,7 @@ function Users() {
                         {u.email}
                         {self && <span className="tag">vos</span>}
                       </th>
-                      <td>
+                      <td data-label="Rol">
                         {editableRole ? (
                           <select
                             aria-label={`Rol de ${u.email}`}
@@ -235,11 +252,17 @@ function Users() {
                           ROLE_LABEL[u.role]
                         )}
                       </td>
-                      <td>{u.totp_enrolled ? "Enrolado" : <span className="tag tag-warn">Pendiente</span>}</td>
-                      <td>
-                        <span className={st.locked ? "tag tag-warn" : undefined}>{st.label}</span>
+                      <td data-label="TOTP">
+                        {u.totp_enrolled ? (
+                          <span className="tag tag-ok">Enrolado</span>
+                        ) : (
+                          <span className="tag tag-warn">Pendiente</span>
+                        )}
                       </td>
-                      <td>{formatDateTime(u.last_login_at, "Nunca")}</td>
+                      <td data-label="Estado">
+                        <span className={st.locked ? "tag tag-warn" : u.disabled ? "tag" : undefined}>{st.label}</span>
+                      </td>
+                      <td data-label="Último ingreso">{formatDateTime(u.last_login_at, "Nunca")}</td>
                       <td className="actions-cell">
                         {st.locked && (
                           <button type="button" className="btn btn-small" disabled={disabled} onClick={() => void unlock(u)}>

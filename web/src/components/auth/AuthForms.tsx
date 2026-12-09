@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, toApiError, type ApiError } from "@/lib/api";
+import { Icon } from "../Icon";
 import { QrCode } from "../QrCode";
 import { Loading } from "../States";
 
@@ -11,7 +12,10 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
   return (
     <main className="auth-page">
       <div className="auth-card">
-        <p className="brand brand-auth">Ransomware Shield</p>
+        <p className="brand-auth">
+          <Icon name="shield" size={26} />
+          Ransomware Shield
+        </p>
         <h1>{title}</h1>
         {children}
       </div>

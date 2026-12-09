@@ -1,5 +1,5 @@
 import type { IncidentStatus, Level, Mode } from "@shield/contracts";
-import { LEVEL_LABEL, MODE_LABEL, STATUS_LABEL, formatDateTime, formatRelative } from "@/lib/format";
+import { LEVEL_LABEL, MODE_LABEL, STATUS_LABEL, formatDateTime, formatDayTime, formatRelative } from "@/lib/format";
 
 /** Nivel de riesgo con color y texto (nunca solo color). */
 export function LevelBadge({ level }: { level: Level }) {
@@ -23,7 +23,10 @@ export function ProtectedTag({ value }: { value: boolean }) {
   return value ? <span className="tag tag-protected">Protegido</span> : <span className="muted">No</span>;
 }
 
-/** "En línea" o "Sin contacto" con la hora del último heartbeat. */
+/**
+ * "En línea" o "Sin contacto" con la hora del último heartbeat (día y hora;
+ * al pasar el mouse, la fecha completa y hace cuánto).
+ */
 export function ConnectionStatus({ online, lastSeen }: { online: boolean; lastSeen?: string | null }) {
   if (online) {
     return (
@@ -38,7 +41,10 @@ export function ConnectionStatus({ online, lastSeen }: { online: boolean; lastSe
       <span className="conn-last">
         {lastSeen ? (
           <>
-            último heartbeat <time dateTime={lastSeen}>{formatDateTime(lastSeen)}</time> ({formatRelative(lastSeen)})
+            último heartbeat{" "}
+            <time dateTime={lastSeen} title={`${formatDateTime(lastSeen)} (${formatRelative(lastSeen)})`}>
+              {formatDayTime(lastSeen)}
+            </time>
           </>
         ) : (
           "nunca envió heartbeat"

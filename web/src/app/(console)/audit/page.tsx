@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Icon } from "@/components/Icon";
 import { Empty, NoPermission, PageHeader, PollStatus } from "@/components/States";
 import { api } from "@/lib/api";
 import { formatDateTime, shortHash } from "@/lib/format";
@@ -27,39 +28,38 @@ function Audit() {
 
   return (
     <>
-      <PageHeader title="Auditoría">
+      <PageHeader
+        title="Auditoría"
+        description="Registro solo de agregado. Cada entrada guarda el hash de la anterior; si alguien edita o borra una, la cadena se rompe."
+        actions={
+          <label className="field-inline">
+            <span className="small muted">Mostrar</span>
+            <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
+              {LIMITS.map((l) => (
+                <option key={l} value={l}>
+                  últimas {l}
+                </option>
+              ))}
+            </select>
+          </label>
+        }
+      >
         {data &&
           (data.chain_ok ? (
             <span className="chain chain-ok" role="status">
-              ✓ Cadena íntegra
+              <Icon name="check" size={16} /> Cadena íntegra
             </span>
           ) : (
             <span className="chain chain-broken" role="alert">
-              ✗ Cadena rota: posible manipulación del registro
+              <Icon name="error" size={16} /> Cadena rota: posible manipulación del registro
             </span>
           ))}
       </PageHeader>
-      <p className="muted">
-        Registro solo de agregado. Cada entrada guarda el hash de la anterior; si alguien edita o borra una, la
-        cadena se rompe.
-      </p>
       {data && !data.chain_ok && (
         <div className="alert alert-critical" role="alert">
           La verificación de la cadena de hashes falló. Seguí el runbook de respuesta a compromiso.
         </div>
       )}
-      <div className="filters">
-        <label className="field-inline">
-          <span>Mostrar</span>
-          <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-            {LIMITS.map((l) => (
-              <option key={l} value={l}>
-                últimas {l}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
       <PollStatus
         loading={poll.loading}
         error={poll.error}
@@ -70,16 +70,18 @@ function Audit() {
       />
       {data &&
         (data.entries.length === 0 ? (
-          <Empty>No hay entradas de auditoría.</Empty>
+          <Empty icon="audit">No hay entradas de auditoría.</Empty>
         ) : (
           <div className="table-wrap">
-            <table className="table table-compact">
+            <table className="table table-compact table-responsive">
               <thead>
                 <tr>
-                  <th scope="col">#</th>
+                  <th scope="col">Acción</th>
+                  <th scope="col" className="num">
+                    #
+                  </th>
                   <th scope="col">Fecha</th>
                   <th scope="col">Actor</th>
-                  <th scope="col">Acción</th>
                   <th scope="col">Objetivo</th>
                   <th scope="col">Detalle</th>
                   <th scope="col">IP</th>
@@ -89,14 +91,26 @@ function Audit() {
               <tbody>
                 {data.entries.map((e) => (
                   <tr key={e.id}>
-                    <td className="num">{e.id}</td>
-                    <td>{formatDateTime(e.ts)}</td>
-                    <td>{e.actor ?? <span className="muted">sistema</span>}</td>
-                    <td className="mono small">{e.action}</td>
-                    <td className="small break">{e.target ?? "—"}</td>
-                    <td className="mono small break">{detailText(e.detail)}</td>
-                    <td className="mono small">{e.ip ?? "—"}</td>
-                    <td className="mono small" title={`hash ${e.hash}\nanterior ${e.prev_hash}`}>
+                    <th scope="row" className="mono small">
+                      {e.action}
+                    </th>
+                    <td className="num" data-label="#">
+                      {e.id}
+                    </td>
+                    <td data-label="Fecha" className="nowrap">
+                      {formatDateTime(e.ts)}
+                    </td>
+                    <td data-label="Actor">{e.actor ?? <span className="muted">sistema</span>}</td>
+                    <td className="small break cell-block" data-label="Objetivo">
+                      {e.target ?? "—"}
+                    </td>
+                    <td className="mono small break cell-block" data-label="Detalle">
+                      {detailText(e.detail)}
+                    </td>
+                    <td className="mono small" data-label="IP">
+                      {e.ip ?? "—"}
+                    </td>
+                    <td className="mono small" data-label="Hash" title={`hash ${e.hash}\nanterior ${e.prev_hash}`}>
                       {shortHash(e.hash)}
                     </td>
                   </tr>

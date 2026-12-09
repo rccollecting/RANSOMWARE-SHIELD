@@ -1,7 +1,9 @@
 import type { Violation } from "@shield/contracts";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ApiError } from "@/lib/api";
 import { formatTime } from "@/lib/format";
+import { Icon, type IconName } from "./Icon";
 
 export function Loading({ label = "Cargando…" }: { label?: string }) {
   return (
@@ -11,8 +13,30 @@ export function Loading({ label = "Cargando…" }: { label?: string }) {
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="state state-empty">{children}</p>;
+/** Estado vacío: qué pasa y, si hay, qué se puede hacer. */
+export function Empty({ children, icon, action }: { children: ReactNode; icon?: IconName; action?: ReactNode }) {
+  return (
+    <div className="state state-empty">
+      {icon && (
+        <span className="state-icon">
+          <Icon name={icon} size={28} />
+        </span>
+      )}
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/** "En vivo": la vista se refresca sola. Muestra la hora del último dato. */
+export function LiveIndicator({ updatedAt, stale = false }: { updatedAt?: Date; stale?: boolean }) {
+  if (!updatedAt) return null;
+  return (
+    <span className={stale ? "live live-stale" : "live"} title={`Última actualización: ${formatTime(updatedAt, true)}`}>
+      <span className="live-dot" aria-hidden="true" />
+      {stale ? "Sin conexión" : `En vivo · ${formatTime(updatedAt, true)}`}
+    </span>
+  );
 }
 
 export function ViolationList({ violations }: { violations: Violation[] }) {
@@ -43,6 +67,7 @@ export function ErrorMessage({ error, onRetry }: { error: ApiError | null | unde
   if (!error) return null;
   return (
     <div className="alert alert-error" role="alert">
+      <Icon name="error" size={20} className="alert-icon" />
       <p>{error.message}</p>
       <ViolationList violations={error.violations} />
       {onRetry && (
@@ -69,11 +94,41 @@ export function StaleBanner({ updatedAt, onRetry }: { updatedAt?: Date; onRetry?
   );
 }
 
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+/**
+ * Encabezado de página: volver (en los detalles), título, una línea que
+ * explica la sección, etiquetas junto al título y acciones a la derecha.
+ */
+export function PageHeader({
+  title,
+  description,
+  back,
+  actions,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  back?: { href: string; label: string };
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <header className="page-header">
-      <h1>{title}</h1>
-      {children && <div className="page-header-extra">{children}</div>}
+      {back && (
+        <Link href={back.href} className="back-link">
+          <Icon name="back" size={18} />
+          {back.label}
+        </Link>
+      )}
+      <div className="page-header-row">
+        <div className="page-header-main">
+          <div className="page-title">
+            <h1>{title}</h1>
+            {children && <div className="page-header-extra">{children}</div>}
+          </div>
+          {description && <p className="page-description">{description}</p>}
+        </div>
+        {actions && <div className="page-actions">{actions}</div>}
+      </div>
     </header>
   );
 }

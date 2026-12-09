@@ -43,24 +43,40 @@ export function can(role: Role | null | undefined, cap: Capability): boolean {
   return RANK[role] >= MIN_RANK[cap];
 }
 
+export type NavGroup = "monitor" | "protect" | "admin";
+
+export const NAV_GROUP_LABEL: Record<NavGroup, string> = {
+  monitor: "Monitoreo",
+  protect: "Protección",
+  admin: "Administración",
+};
+
 export interface NavItem {
   href: string;
   label: string;
   cap: Capability;
+  group: NavGroup;
+  icon: "home" | "hosts" | "incidents" | "alerts" | "allowlist" | "policy" | "tokens" | "users" | "audit" | "tenants";
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { href: "/", label: "Inicio", cap: "view" },
-  { href: "/hosts/", label: "Hosts", cap: "view" },
-  { href: "/incidents/", label: "Incidentes", cap: "view" },
-  { href: "/alerts/", label: "Alertas", cap: "view" },
-  { href: "/allowlist/", label: "Allowlist", cap: "view" },
-  { href: "/policy/", label: "Política", cap: "view" },
-  { href: "/tokens/", label: "Tokens de enrolamiento", cap: "manage_tokens" },
-  { href: "/users/", label: "Usuarios", cap: "manage_users" },
-  { href: "/audit/", label: "Auditoría", cap: "view_audit" },
-  { href: "/tenants/", label: "Tenants", cap: "manage_tenants" },
+  { href: "/", label: "Inicio", cap: "view", group: "monitor", icon: "home" },
+  { href: "/hosts/", label: "Hosts", cap: "view", group: "monitor", icon: "hosts" },
+  { href: "/incidents/", label: "Incidentes", cap: "view", group: "monitor", icon: "incidents" },
+  { href: "/alerts/", label: "Alertas", cap: "view", group: "monitor", icon: "alerts" },
+  { href: "/allowlist/", label: "Allowlist", cap: "view", group: "protect", icon: "allowlist" },
+  { href: "/policy/", label: "Política", cap: "view", group: "protect", icon: "policy" },
+  { href: "/tokens/", label: "Tokens de enrolamiento", cap: "manage_tokens", group: "admin", icon: "tokens" },
+  { href: "/users/", label: "Usuarios", cap: "manage_users", group: "admin", icon: "users" },
+  { href: "/audit/", label: "Auditoría", cap: "view_audit", group: "admin", icon: "audit" },
+  { href: "/tenants/", label: "Tenants", cap: "manage_tenants", group: "admin", icon: "tenants" },
 ];
+
+/** ¿`href` es la sección de `pathname`? Inicio solo coincide consigo mismo. */
+export function isActive(href: string, pathname: string): boolean {
+  const current = pathname.endsWith("/") ? pathname : `${pathname}/`;
+  return href === "/" ? current === "/" : current.startsWith(href);
+}
 
 export function navFor(role: Role | null | undefined): NavItem[] {
   return NAV_ITEMS.filter((item) => can(role, item.cap));

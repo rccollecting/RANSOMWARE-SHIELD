@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { GUARDRAIL_ALERT } from "@/test/fixtures";
 import { Nav } from "./AppShell";
 import { LoginForm } from "./auth/AuthForms";
 import { GuardrailBannerView } from "./GuardrailBanner";
+import { ToastProvider, useToast } from "./Toast";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -30,6 +32,50 @@ describe("textos en español", () => {
     rerender(<Nav role="platform_admin" pathname="/" />);
     expect(screen.getByRole("link", { name: "Tenants" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("el menú muestra los pendientes junto a Incidentes y Alertas, y nada si están en cero", () => {
+    const { rerender } = render(<Nav role="viewer" pathname="/" counts={{ incidents: 3, alerts: 120 }} />);
+    expect(screen.getByRole("link", { name: /^Incidentes\s*\(3 abiertos\)$/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Alertas\s*\(120 sin reconocer\)$/ })).toHaveTextContent("99+");
+    rerender(<Nav role="viewer" pathname="/" counts={{ incidents: 0, alerts: 0 }} />);
+    expect(screen.getByRole("link", { name: "Incidentes" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Alertas" })).toBeInTheDocument();
+  });
+
+  it("el detalle de un host marca su sección en el menú", () => {
+    render(<Nav role="owner" pathname="/hosts/detail/" />);
+    expect(screen.getByRole("link", { name: "Hosts" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Inicio" })).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("avisos emergentes", () => {
+  function Trigger() {
+    const notify = useToast();
+    return (
+      <button type="button" onClick={() => notify("Comentario agregado.")}>
+        Avisar
+      </button>
+    );
+  }
+
+  it("muestra el aviso en una región viva y se puede cerrar", async () => {
+    render(
+      <ToastProvider>
+        <Trigger />
+      </ToastProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Avisar" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Comentario agregado.");
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    expect(screen.queryByText("Comentario agregado.")).not.toBeInTheDocument();
+  });
+
+  it("fuera del provider no rompe", async () => {
+    render(<Trigger />);
+    await userEvent.click(screen.getByRole("button", { name: "Avisar" }));
+    expect(screen.queryByText("Comentario agregado.")).not.toBeInTheDocument();
   });
 });
 

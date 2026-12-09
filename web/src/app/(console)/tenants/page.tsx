@@ -97,8 +97,7 @@ function Tenants() {
   const tenants = poll.data?.tenants;
   return (
     <>
-      <PageHeader title="Tenants" />
-      <p className="muted">Solo platform_admin. Cada alta queda auditada.</p>
+      <PageHeader title="Tenants" description="Solo platform_admin. Cada alta queda auditada." />
       <section className="card">
         <h2>Nuevo tenant</h2>
         <CreateTenantForm onCreated={poll.refresh} />
@@ -116,7 +115,7 @@ function Tenants() {
           <Empty>No hay tenants.</Empty>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-responsive">
               <thead>
                 <tr>
                   <th scope="col">Nombre</th>
@@ -129,11 +128,11 @@ function Tenants() {
                 {tenants.map((t) => (
                   <tr key={t.id}>
                     <th scope="row">{t.name}</th>
-                    <td>
+                    <td data-label="Modo">
                       <ModeTag mode={t.mode} />
                     </td>
-                    <td>{t.auto_response_enabled ? "Activada" : "Apagada"}</td>
-                    <td>{formatDateTime(t.created_at)}</td>
+                    <td data-label="Respuesta automática">{t.auto_response_enabled ? "Activada" : "Apagada"}</td>
+                    <td data-label="Alta">{formatDateTime(t.created_at)}</td>
                   </tr>
                 ))}
               </tbody>

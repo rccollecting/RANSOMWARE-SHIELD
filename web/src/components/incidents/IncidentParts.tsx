@@ -7,16 +7,25 @@ import { LevelBadge, StatusBadge } from "../Badges";
 import { ActionList } from "../Detections";
 import { ErrorMessage } from "../States";
 import { type ApiError, type IncidentStatusChange, toApiError } from "@/lib/api";
-import { EVENT_KIND_LABEL, formatDateTime } from "@/lib/format";
+import { EVENT_KIND_LABEL, formatDateTime, formatRelative } from "@/lib/format";
 
 export function incidentHref(id: string): string {
   return `/incidents/detail/?id=${encodeURIComponent(id)}`;
 }
 
+function When({ ts }: { ts: string }) {
+  return (
+    <time dateTime={ts} title={formatDateTime(ts)}>
+      {formatRelative(ts)}
+    </time>
+  );
+}
+
+/** Lista de incidentes: toda la fila abre el detalle; en el celular cada fila es una tarjeta. */
 export function IncidentTable({ incidents }: { incidents: Incident[] }) {
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className="table table-responsive table-clickable">
         <thead>
           <tr>
             <th scope="col">Incidente</th>
@@ -34,21 +43,29 @@ export function IncidentTable({ incidents }: { incidents: Incident[] }) {
           {incidents.map((i) => (
             <tr key={i.id}>
               <th scope="row">
-                <Link href={incidentHref(i.id)}>{i.title}</Link>
+                <Link href={incidentHref(i.id)} className="row-link">
+                  {i.title}
+                </Link>{" "}
                 {i.shadow && <span className="tag mode-shadow">Sombra</span>}
               </th>
-              <td>
+              <td data-label="Host" className="nowrap">
                 <Link href={`/hosts/detail/?id=${encodeURIComponent(i.host_id)}`}>{i.hostname}</Link>
               </td>
-              <td>
+              <td data-label="Nivel">
                 <LevelBadge level={i.level} />
               </td>
-              <td className="num">{i.max_score}</td>
-              <td>
+              <td className="num" data-label="Score máx.">
+                {i.max_score}
+              </td>
+              <td data-label="Estado">
                 <StatusBadge status={i.status} />
               </td>
-              <td>{formatDateTime(i.opened_at)}</td>
-              <td>{formatDateTime(i.updated_at)}</td>
+              <td data-label="Abierto" className="nowrap">
+                <When ts={i.opened_at} />
+              </td>
+              <td data-label="Actualizado" className="nowrap">
+                <When ts={i.updated_at} />
+              </td>
             </tr>
           ))}
         </tbody>

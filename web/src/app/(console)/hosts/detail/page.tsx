@@ -8,7 +8,9 @@ import { DetectionTimeline } from "@/components/Detections";
 import { PolicyVersions, SkippedCanaries } from "@/components/hosts/HostTable";
 import { ProtectedControl } from "@/components/hosts/ProtectedControl";
 import { DEFAULT_THRESHOLDS, ScoreChart, type ScorePoint } from "@/components/ScoreChart";
-import { Empty, ErrorMessage, Loading, PageHeader, StaleBanner } from "@/components/States";
+import { Icon } from "@/components/Icon";
+import { Empty, ErrorMessage, LiveIndicator, Loading, PageHeader, StaleBanner } from "@/components/States";
+import { useToast } from "@/components/Toast";
 import { useTotp } from "@/components/TotpProvider";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -30,6 +32,7 @@ function HostDetail({ id }: { id: string }) {
   const policyPoll = usePolling("policy-thresholds", () => api.policy(), 60000);
   const canEdit = useCan("edit_protected");
   const runWithTotp = useTotp();
+  const notify = useToast();
 
   const host = hostPoll.data;
   const timeline = tlPoll.data;
@@ -60,6 +63,7 @@ function HostDetail({ id }: { id: string }) {
       },
       (code) => api.setHostProtected(host.id, value, code),
     );
+    notify(value ? `${host.hostname} quedó marcado como protegido.` : `${host.hostname} ya no está marcado como protegido.`);
     await hostPoll.refresh();
   }
 
@@ -68,7 +72,24 @@ function HostDetail({ id }: { id: string }) {
 
   return (
     <>
-      <PageHeader title={host.hostname}>
+      <PageHeader
+        title={host.hostname}
+        back={{ href: "/hosts/", label: "Hosts" }}
+        description={
+          <>
+            {host.os_version} · agente {host.agent_version}
+          </>
+        }
+        actions={
+          <>
+            <LiveIndicator updatedAt={hostPoll.updatedAt} stale={stale} />
+            <Link href={`/incidents/?host_id=${encodeURIComponent(host.id)}`} className="btn">
+              <Icon name="incidents" size={18} />
+              Ver incidentes
+            </Link>
+          </>
+        }
+      >
         <LevelBadge level={host.level} />
         <span className="score-big" aria-label={`Score ${host.score}`}>
           {host.score}
@@ -76,10 +97,6 @@ function HostDetail({ id }: { id: string }) {
         <ModeTag mode={host.mode} />
         {host.protected && <span className="tag tag-protected">Protegido</span>}
       </PageHeader>
-      <p className="breadcrumb">
-        <Link href="/hosts/">Hosts</Link> / {host.hostname} ·{" "}
-        <Link href={`/incidents/?host_id=${encodeURIComponent(host.id)}`}>Ver incidentes de este host</Link>
-      </p>
       {stale && <StaleBanner updatedAt={hostPoll.updatedAt} onRetry={() => void hostPoll.refresh()} />}
       {hostPoll.error && !hostPoll.stale && <ErrorMessage error={hostPoll.error} />}
 
@@ -138,26 +155,20 @@ function HostDetail({ id }: { id: string }) {
             {sensors.length === 0 ? (
               <p className="muted">El agente no informó sensores.</p>
             ) : (
-              <table className="table table-compact">
-                <thead>
-                  <tr>
-                    <th scope="col">Sensor</th>
-                    <th scope="col">Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sensors.map(([name, status]) => (
-                    <tr key={name}>
-                      <th scope="row">{name}</th>
-                      <td>
-                        <span className={`sensor sensor-${/^(ok|running|activo|up)$/i.test(status) ? "ok" : "warn"}`}>
-                          {status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ul className="sensor-grid">
+                {sensors.map(([name, status]) => {
+                  const ok = /^(ok|running|activo|up)$/i.test(status);
+                  return (
+                    <li key={name} className={ok ? undefined : "sensor-warn-item"}>
+                      <span className="sensor-name">{name}</span>
+                      <span className={ok ? "sensor-ok" : "sensor-warn"}>
+                        {ok ? <Icon name="check" size={16} /> : null}
+                        <span className={ok ? "sr-only" : undefined}>{status}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </section>
         </div>

@@ -3,7 +3,9 @@
 import type { AllowlistEntry } from "@shield/contracts";
 import { useMemo, useState } from "react";
 import { AllowlistForm } from "@/components/AllowlistForm";
+import { Icon } from "@/components/Icon";
 import { Empty, ErrorMessage, PageHeader, PollStatus } from "@/components/States";
+import { useToast } from "@/components/Toast";
 import { isCancelled, useTotp } from "@/components/TotpProvider";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -20,8 +22,9 @@ export default function AllowlistPage() {
   // Para el selector de alcance y para mostrar nombres en vez de IDs.
   const hostsPoll = usePolling("allowlist-hosts", () => api.hosts(), 0);
   const runWithTotp = useTotp();
+  const notify = useToast();
   const [deleteError, setDeleteError] = useState<ApiError | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const hosts = useMemo(
     () => (hostsPoll.data?.hosts ?? []).map((h) => ({ id: h.id, hostname: h.hostname })),
@@ -34,18 +37,18 @@ export default function AllowlistPage() {
     await runWithTotp({ title: "Agregar a la allowlist", description: describe(entry) }, (code) =>
       api.addAllowlist(entry, code),
     );
-    setNotice("Entrada agregada. Se publicó una versión nueva de la política.");
+    notify("Entrada agregada. Se publicó una versión nueva de la política.");
+    setAdding(false);
     await poll.refresh();
   }
 
   async function remove(entry: AllowlistEntry) {
     setDeleteError(null);
-    setNotice(null);
     try {
       await runWithTotp({ title: "Quitar de la allowlist", description: describe(entry) }, (code) =>
         api.deleteAllowlist(entry.id, code),
       );
-      setNotice("Entrada quitada. Se publicó una versión nueva de la política.");
+      notify("Entrada quitada. Se publicó una versión nueva de la política.");
       await poll.refresh();
     } catch (e) {
       if (!isCancelled(e)) setDeleteError(toApiError(e));
@@ -54,20 +57,22 @@ export default function AllowlistPage() {
 
   return (
     <>
-      <PageHeader title="Allowlist" />
-      <p className="muted">
-        Procesos que el agente no cuenta para el score: por SHA-256 exacto o por firmante verificado + ruta. Una ruta
-        sola nunca alcanza.
-      </p>
-      {notice && (
-        <div className="alert alert-ok" role="status">
-          {notice}
-        </div>
-      )}
-      {canManage && (
+      <PageHeader
+        title="Allowlist"
+        description="Procesos que el agente no cuenta para el score: por SHA-256 exacto o por firmante verificado + ruta. Una ruta sola nunca alcanza."
+        actions={
+          canManage && !adding ? (
+            <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+              <Icon name="plus" size={18} />
+              Nueva entrada
+            </button>
+          ) : undefined
+        }
+      />
+      {canManage && adding && (
         <section className="card">
           <h2>Nueva entrada</h2>
-          <AllowlistForm hosts={hosts} onSubmit={add} />
+          <AllowlistForm hosts={hosts} onSubmit={add} onCancel={() => setAdding(false)} />
         </section>
       )}
       <PollStatus
@@ -81,10 +86,13 @@ export default function AllowlistPage() {
       <ErrorMessage error={deleteError} />
       {entries &&
         (entries.length === 0 ? (
-          <Empty>La allowlist está vacía.</Empty>
+          <Empty icon="allowlist">
+            La allowlist está vacía: el agente cuenta todos los procesos para el score.
+            {canManage ? " Agregá una entrada si un proceso legítimo genera falsos positivos." : ""}
+          </Empty>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-responsive">
               <thead>
                 <tr>
                   <th scope="col">Identificación</th>
@@ -92,19 +100,29 @@ export default function AllowlistPage() {
                   <th scope="col">Alcance</th>
                   <th scope="col">Motivo</th>
                   <th scope="col">Vence</th>
-                  {canManage && <th scope="col">Acciones</th>}
+                  {canManage && (
+                    <th scope="col">
+                      <span className="sr-only">Acciones</span>
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {entries.map((e) => (
                   <tr key={e.id}>
-                    <td className="mono small break">{describe(e)}</td>
-                    <td className="mono small break">{e.path_prefix || "—"}</td>
-                    <td>{hostName(e.host_id)}</td>
-                    <td>{e.reason}</td>
-                    <td>{formatDateTime(e.expires_at, "Nunca")}</td>
+                    <th scope="row" className="mono small break">
+                      {describe(e)}
+                    </th>
+                    <td className="mono small break cell-block" data-label="Ruta">
+                      {e.path_prefix || "—"}
+                    </td>
+                    <td data-label="Alcance">{hostName(e.host_id)}</td>
+                    <td data-label="Motivo" className="cell-block">
+                      {e.reason}
+                    </td>
+                    <td data-label="Vence">{formatDateTime(e.expires_at, "Nunca")}</td>
                     {canManage && (
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" className="btn btn-small btn-danger" onClick={() => void remove(e)}>
                           Quitar
                         </button>

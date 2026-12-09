@@ -2,6 +2,7 @@
 
 import type { EnrollmentToken } from "@shield/contracts";
 import { useState, type FormEvent } from "react";
+import { Icon } from "@/components/Icon";
 import { Empty, ErrorMessage, NoPermission, PageHeader, PollStatus } from "@/components/States";
 import { isCancelled, useTotp } from "@/components/TotpProvider";
 import { api, toApiError, type ApiError, type CreatedTokens } from "@/lib/api";
@@ -37,6 +38,7 @@ function CreatedPanel({ created, onClose }: { created: CreatedTokens; onClose: (
             setDownloaded(true);
           }}
         >
+          <Icon name="download" size={18} />
           Descargar CSV
         </button>
         <button type="button" className="btn" onClick={onClose}>
@@ -44,7 +46,7 @@ function CreatedPanel({ created, onClose }: { created: CreatedTokens; onClose: (
         </button>
       </div>
       <div className="table-wrap">
-        <table className="table table-compact">
+        <table className="table table-compact table-responsive">
           <thead>
             <tr>
               <th scope="col">Token</th>
@@ -54,8 +56,10 @@ function CreatedPanel({ created, onClose }: { created: CreatedTokens; onClose: (
           <tbody>
             {created.tokens.map((t) => (
               <tr key={t.id}>
-                <td className="mono break">{t.token}</td>
-                <td>{formatDateTime(t.expires_at)}</td>
+                <th scope="row" className="mono break">
+                  {t.token}
+                </th>
+                <td data-label="Vence">{formatDateTime(t.expires_at)}</td>
               </tr>
             ))}
           </tbody>
@@ -165,11 +169,15 @@ function Tokens() {
 
   return (
     <>
-      <PageHeader title="Tokens de enrolamiento" />
-      <p className="muted">
-        Cada token enrola un solo equipo y vence a las {MAX_TTL_HOURS} h como máximo. Se usan con{" "}
-        <code>install-agent.ps1</code>.
-      </p>
+      <PageHeader
+        title="Tokens de enrolamiento"
+        description={
+          <>
+            Cada token enrola un solo equipo y vence a las {MAX_TTL_HOURS} h como máximo. Se usan con{" "}
+            <code>install-agent.ps1</code>.
+          </>
+        }
+      />
       {created ? (
         <CreatedPanel created={created} onClose={() => setCreated(null)} />
       ) : (
@@ -183,8 +191,11 @@ function Tokens() {
           />
         </section>
       )}
-      <section className="card">
-        <h2>Emitidos</h2>
+      <section className="card card-flush">
+        <div className="card-head">
+          <h2>Emitidos</h2>
+          {tokens && <span className="muted small">{tokens.length} en total</span>}
+        </div>
         <PollStatus
           loading={poll.loading}
           error={poll.error}
@@ -195,10 +206,10 @@ function Tokens() {
         />
         {tokens &&
           (tokens.length === 0 ? (
-            <Empty>No se emitieron tokens todavía.</Empty>
+            <Empty icon="tokens">No se emitieron tokens todavía.</Empty>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-responsive">
                 <thead>
                   <tr>
                     <th scope="col">Etiqueta</th>
@@ -217,16 +228,16 @@ function Tokens() {
                     .map((t) => {
                       const st = tokenState(t, now);
                       return (
-                        <tr key={t.id}>
-                          <td>{t.label || <span className="muted">—</span>}</td>
-                          <td>
+                        <tr key={t.id} className={st.label === "Vigente" ? undefined : "row-muted"}>
+                          <th scope="row">{t.label || <span className="muted">Sin etiqueta</span>}</th>
+                          <td data-label="Estado">
                             <span className={st.className}>{st.label}</span>
                           </td>
-                          <td>{formatDateTime(t.created_at)}</td>
-                          <td>{formatDateTime(t.expires_at)}</td>
-                          <td>{formatDateTime(t.used_at)}</td>
-                          <td>{t.used_by_host ?? "—"}</td>
-                          <td>{t.created_by ?? "—"}</td>
+                          <td data-label="Creado">{formatDateTime(t.created_at)}</td>
+                          <td data-label="Vence">{formatDateTime(t.expires_at)}</td>
+                          <td data-label="Usado">{formatDateTime(t.used_at)}</td>
+                          <td data-label="Host">{t.used_by_host ?? "—"}</td>
+                          <td data-label="Creado por">{t.created_by ?? "—"}</td>
                         </tr>
                       );
                     })}

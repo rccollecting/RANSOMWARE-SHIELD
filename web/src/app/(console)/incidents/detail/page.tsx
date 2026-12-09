@@ -14,9 +14,10 @@ import {
   IncidentResponse,
 } from "@/components/incidents/IncidentParts";
 import { Empty, ErrorMessage, Loading, PageHeader, StaleBanner } from "@/components/States";
+import { useToast } from "@/components/Toast";
 import { useTotp } from "@/components/TotpProvider";
 import { api } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { STATUS_LABEL, formatDateTime, formatRelative } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import { usePolling } from "@/lib/usePolling";
 
@@ -26,6 +27,7 @@ function IncidentDetailView({ id }: { id: string }) {
   const canComment = useCan("comment");
   const canAllowlist = useCan("manage_allowlist");
   const runWithTotp = useTotp();
+  const notify = useToast();
 
   if (poll.loading) return <Loading />;
   const detail = poll.data;
@@ -37,14 +39,20 @@ function IncidentDetailView({ id }: { id: string }) {
 
   return (
     <>
-      <PageHeader title={incident.title}>
+      <PageHeader
+        title={incident.title}
+        back={{ href: "/incidents/", label: "Incidentes" }}
+        description={
+          <>
+            Equipo <Link href={`/hosts/detail/?id=${encodeURIComponent(incident.host_id)}`}>{incident.hostname}</Link>{" "}
+            · abierto {formatRelative(incident.opened_at)}
+          </>
+        }
+      >
         <LevelBadge level={incident.level} />
         <StatusBadge status={incident.status} />
         {incident.shadow && <span className="tag mode-shadow">Sombra</span>}
       </PageHeader>
-      <p className="breadcrumb">
-        <Link href="/incidents/">Incidentes</Link> / {incident.title}
-      </p>
       {poll.stale && <StaleBanner updatedAt={poll.updatedAt} onRetry={() => void poll.refresh()} />}
       {poll.error && !poll.stale && <ErrorMessage error={poll.error} />}
 
@@ -64,6 +72,11 @@ function IncidentDetailView({ id }: { id: string }) {
             status={incident.status}
             onSubmit={async (change) => {
               await api.setIncidentStatus(incident.id, change);
+              notify(
+                change.status === "open"
+                  ? "Incidente reabierto."
+                  : `Incidente marcado como ${STATUS_LABEL[change.status].toLowerCase()}.`,
+              );
               await poll.refresh();
             }}
           />
@@ -84,6 +97,7 @@ function IncidentDetailView({ id }: { id: string }) {
               },
               (code) => api.addAllowlist(entry, code),
             );
+            notify("Agregado a la allowlist. Se publicó una versión nueva de la política.");
           }}
         />
       )}
@@ -130,6 +144,7 @@ function IncidentDetailView({ id }: { id: string }) {
           <CommentForm
             onSubmit={async (text) => {
               await api.addComment(incident.id, text);
+              notify("Comentario agregado.");
               await poll.refresh();
             }}
           />

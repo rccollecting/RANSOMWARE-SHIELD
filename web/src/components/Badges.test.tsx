@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ConnectionStatus, LevelBadge } from "./Badges";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatDayTime } from "@/lib/format";
 
 describe("render de nivel", () => {
   it.each([
@@ -22,6 +22,9 @@ describe("estado de conexión", () => {
     const last = "2026-12-09T09:15:30Z";
     render(<ConnectionStatus online={false} lastSeen={last} />);
     expect(screen.getByText(/Sin contacto/)).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(last))).toBeInTheDocument();
+    // Día y hora a la vista; la fecha completa queda en el title.
+    const time = screen.getByText(formatDayTime(last));
+    expect(time).toHaveAttribute("datetime", last);
+    expect(time.getAttribute("title")).toContain(formatDateTime(last));
   });
 });
