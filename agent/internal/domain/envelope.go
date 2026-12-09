@@ -30,6 +30,9 @@ const (
 	KindCommand    EnvelopeKind = "command"
 	KindKillswitch EnvelopeKind = "killswitch"
 	KindIntel      EnvelopeKind = "intel"
+	// KindRules carries detection rules (command-line sabotage patterns), signed
+	// by the platform key.
+	KindRules EnvelopeKind = "rules"
 )
 
 // EnvelopePayload is the decoded, verified content of an envelope.
@@ -87,6 +90,11 @@ func VerifyEnvelope(raw []byte, t Trust, lastSeq int64, now time.Time) (Envelope
 	return p, nil
 }
 
+// VerifyStored re-verifies an envelope kept on disk: signature, kind, tenant
+// and target, but not expiry or seq, because a stored envelope is old by
+// design and its seq was checked when it was accepted.
+func VerifyStored(raw []byte, t Trust) (EnvelopePayload, error) { return verifySigned(raw, t) }
+
 // verifySigned does every check that does not depend on time or on the last
 // applied seq. A cached policy is re-verified with it: it is old by design.
 func verifySigned(raw []byte, t Trust) (EnvelopePayload, error) {
@@ -105,7 +113,7 @@ func verifySigned(raw []byte, t Trust) (EnvelopePayload, error) {
 		return EnvelopePayload{}, ErrMalformed
 	}
 	switch p.Kind {
-	case KindPolicy, KindCommand, KindKillswitch, KindIntel:
+	case KindPolicy, KindCommand, KindKillswitch, KindIntel, KindRules:
 	default:
 		return EnvelopePayload{}, ErrUnknownKind
 	}

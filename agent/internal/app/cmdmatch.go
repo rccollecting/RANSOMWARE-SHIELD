@@ -107,6 +107,9 @@ func ParseCmdRules(data []byte) (*CmdRuleSet, error) {
 	if doc.Version != CmdRuleSetVersion {
 		return nil, fmt.Errorf("cmd rules: version %d, want %d", doc.Version, CmdRuleSetVersion)
 	}
+	if err := checkBounds(doc.Rules); err != nil {
+		return nil, err
+	}
 	known := domain.DefaultWeights()
 	seen := map[string]bool{}
 	for i := range doc.Rules {
@@ -151,6 +154,26 @@ func ParseCmdRules(data []byte) (*CmdRuleSet, error) {
 		}
 	}
 	return &CmdRuleSet{rules: doc.Rules}, nil
+}
+
+// checkBounds enforces the size caps of a rules document before compiling.
+func checkBounds(rules []CmdRule) error {
+	if len(rules) > MaxCmdRules {
+		return fmt.Errorf("cmd rules: %d rules, max %d", len(rules), MaxCmdRules)
+	}
+	for _, r := range rules {
+		if len(r.ID) > MaxCmdIDLen || len(r.Images) > MaxCmdImages || len(r.All) > MaxCmdPhrases || len(r.Any) > MaxCmdPhrases {
+			return fmt.Errorf("cmd rules: rule %q exceeds the size limits", r.ID)
+		}
+		for _, list := range [][]string{r.Images, r.All, r.Any} {
+			for _, s := range list {
+				if len(s) > MaxCmdPatternLen {
+					return fmt.Errorf("cmd rules: rule %q has a pattern over %d bytes", r.ID, MaxCmdPatternLen)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // SignalTypes lists the signal types the rule set can produce.

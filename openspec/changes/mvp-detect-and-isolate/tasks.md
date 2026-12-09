@@ -455,7 +455,7 @@ Specs: `endpoint-detection` "Borrado de copias de sombra", "Parada de servicio p
 - [x] 1.25.2 Crear `agent/internal/app/cmdmatch.go` (matcher genérico, sin cadenas de ataque; reglas en `agent/rules/sabotage.json`)
 - [x] 1.25.3 Crear `adapters/windows/proc/` (línea de comandos con `NtQueryInformationProcess`, respaldo 4688)
 - [ ] 1.25.4 Test de integración Windows: ejecutar `vssadmin list shadows` NO dispara y un comando equivalente de laboratorio sí (el borrado real queda en el laboratorio)
-- [ ] 1.25.5 Reglas de detección como datos firmados; el binario no contiene cadenas de ataque. Hecho: matcher genérico + `agent/rules/sabotage.json` + corpus en `app/testdata/` leído en runtime. Pendiente: cargar el archivo desde el directorio de datos del agente, verificar su firma Ed25519 con el bundle de política y recargarlo en caliente (`proc.Sensor.SetRules`)
+- [x] 1.25.5 Reglas de detección como datos firmados; el binario no contiene cadenas de ataque. Hecho: matcher genérico + `agent/rules/sabotage.json` (fuente) + sobre firmado `kind: rules` verificado con la clave de plataforma, `app.RulesManager` (carga desde el directorio de datos, conserva el último válido, recarga en caliente vía `Subscribe`/`proc.Sensor.SetRules`), topes anti-DoS. El transporte del bundle llega en 1.30
 Tests: matcher en Linux; integración con tag.
 
 ### PR 1.26 Sonda de copias de sombra y eventos SCM (~300 líneas, depende de: 1.6)
