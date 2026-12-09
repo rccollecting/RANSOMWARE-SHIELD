@@ -28,6 +28,22 @@ High MUST ser 70 a 89 y Critical MUST ser 90 a 100. Los umbrales inferiores SHOU
 - WHEN una señal lo lleva a 92
 - THEN el host pasa de High a Critical y se registra el cambio
 
+### Requirement: Corroboración por familias de señal [E1]
+
+El score MUST contar familias de señal, no tipos: `file_activity`, `ransom_note`, `sabotage`, `defender`, `intel`, `tamper` y `canary`. Critical MUST requerir al menos 2 familias distintas con aporte, o un canario. Una sola familia MUST quedar como máximo en High, sin importar cuántos tipos o señales acumule.
+
+#### Scenario: Build con renombres masivos
+
+- GIVEN una compilación o sincronización que emite escritura masiva y ráfaga de extensión desde el mismo proceso
+- WHEN se acumulan señales de ambos tipos en la ventana
+- THEN el score no pasa de High y no se registra un Critical
+
+#### Scenario: Actividad de archivos corroborada
+
+- GIVEN escritura masiva y ráfaga de extensión sostenidas
+- WHEN aparece una nota de rescate o un comando de borrado de copias sombra
+- THEN el score llega a Critical porque hay dos familias distintas
+
 ### Requirement: Niveles nombrados [E1]
 
 El score MUST mapearse a niveles nombrados: Low (< 40), Medium (40 a 69), High (70 a 89) y Critical (90 a 100). Medium MUST NOT disparar ninguna acción por sí mismo. Medium MUST quedar definido desde 40 como constante embebida en el agente, que la política no puede mover; High y Critical siguen configurables dentro de los límites de `product-security`. El agente MUST registrar el score máximo local de las últimas 24 h, que usa la regla "Aislamiento solo con evidencia local" de `host-isolation` [E2].

@@ -179,6 +179,15 @@ Specs: `risk-scoring` "Calibración en piloto" (medición previa); `endpoint-det
 - [x] 1.7.4 Test gate: 0 Critical en benignas y Critical en la maliciosa; falla el CI si cambia
 Tests: el replay corre en ubuntu.
 
+### PR 1.7b Familias de corroboración (~120 líneas, depende de: 1.7)
+Meta: el score cuenta familias de señal, no tipos. Critical exige 2 familias distintas o un canario; una familia sola topa en High (decisión del CISO, 2026-12-08). Las trazas benignas realistas (build y sync de OneDrive con escritura masiva Y ráfaga de extensión del mismo proceso) se quedan en el gate.
+Specs: `risk-scoring` "Corroboración por familias de señal" (delta de este slice); design §4.3.
+- [x] 1.7b.1 Test primero: mapa tipo a familia, una familia sola (masiva + ráfaga x100) queda en High, actividad de archivos + nota de rescate llega a Critical, sabotaje solo no llega
+- [x] 1.7b.2 `Family` y `SignalType.Family()` en `signal.go` (fijas en el código, no en la política); `Engine.Evaluate` combina tipos dentro de la familia (tope = el mayor de sus tipos) y exige >= 2 familias o canario para Critical
+- [x] 1.7b.3 Trazas: `benign_compilation` y `benign_onedrive_sync` emiten ambos tipos de `file_activity` desde el mismo proceso; test que lo exige; el gate sigue en 0 Critical benignos y Critical en todas las maliciosas
+- [x] 1.7b.4 Actualizar `design.md` §4.3 (el ejemplo con ráfaga pasa de 95 a 94) y agregar el requisito con 2 escenarios a `specs/risk-scoring/spec.md`
+Tests: `go test ./internal/domain/... ./internal/app/...`.
+
 ### PR 1.8 Store bbolt: outbox, política, estado (~350 líneas, depende de: 1.6)
 Meta: persistencia local que sobrevive reinicios.
 Specs: `agent-enrollment` "Persistencia ante reinicio", "Entrega de eventos tras reconexión" (orden y dedupe); `risk-scoring` "Servidor inalcanzable".

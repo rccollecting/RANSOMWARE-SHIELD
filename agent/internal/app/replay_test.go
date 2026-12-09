@@ -51,6 +51,26 @@ func TestCorpusHasTheRequiredScenarios(t *testing.T) {
 	}
 }
 
+// The gate keeps the hard workloads: a build and a OneDrive sync emit file
+// mass modification AND extension bursts from the same process. They must be
+// in the corpus and must not be tuned away.
+func TestHardBenignWorkloadsEmitBothFileActivityTypes(t *testing.T) {
+	t.Parallel()
+	for _, tr := range loadCorpus(t) {
+		if tr.Name != "benign_compilation" && tr.Name != "benign_onedrive_sync" {
+			continue
+		}
+		pids := map[domain.SignalType]uint32{}
+		for _, s := range tr.Signals {
+			pids[s.Type] = s.PID
+		}
+		mass, burst := pids[domain.MassFileModification], pids[domain.ExtensionChangeBurst]
+		if mass == 0 || burst == 0 || mass != burst {
+			t.Errorf("%s must emit both file activity types from one process: %v", tr.Name, pids)
+		}
+	}
+}
+
 // This is the CI gate: it runs in the normal go test. It fails when a change
 // to weights, caps, decay or thresholds makes a benign workload reach
 // Critical, or stops a malicious trace from reaching it.

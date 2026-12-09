@@ -201,19 +201,46 @@ func (e *Engine) Evaluate(now time.Time) Assessment {
 		}
 	}
 
-	hostMiss := 1.0
+	// Types combine inside their family (noisy-OR, each type capped), the
+	// family is capped at its strongest member's cap, and families combine
+	// into the host score. The canary family is uncapped.
+	familyMiss := map[Family]float64{}
+	familyCap := map[Family]float64{}
+	var families []Family
 	contribs := make([]Contribution, 0, len(order))
 	for _, typ := range order {
 		pk := 1 - perType[typ]
+		fam := typ.Family()
 		if typ != CanaryModified { // the canary trigger is uncapped
 			pk = math.Min(e.cfg.Weights[typ].Cap, pk)
+			familyCap[fam] = math.Max(familyCap[fam], e.cfg.Weights[typ].Cap)
 		}
 		contribs = append(contribs, Contribution{Type: typ, P: pk})
-		hostMiss *= 1 - pk
+		if _, seen := familyMiss[fam]; !seen {
+			familyMiss[fam] = 1
+			families = append(families, fam)
+		}
+		familyMiss[fam] *= 1 - pk
+	}
+	hostMiss := 1.0
+	witnesses := 0
+	for _, fam := range families {
+		pf := 1 - familyMiss[fam]
+		if fam != FamilyCanary {
+			pf = math.Min(familyCap[fam], pf)
+		}
+		if pf > 0 {
+			witnesses++
+		}
+		hostMiss *= 1 - pf
 	}
 	// The epsilon keeps exact halves (76.5) from rounding down on float noise.
 	score := int(math.Round(100*(1-hostMiss) + 1e-9))
 	score = min(max(score, 0), 100)
+	// Critical needs two distinct families, or a canary touch.
+	if !direct && witnesses < 2 {
+		score = min(score, e.cfg.Critical-1)
+	}
 
 	prev := e.level
 	e.level = e.applyHysteresis(score, now)

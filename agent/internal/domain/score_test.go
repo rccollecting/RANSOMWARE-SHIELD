@@ -31,7 +31,7 @@ func TestScoreDesignExamples(t *testing.T) {
 		level domain.Level
 	}{
 		{"shadow delete plus mass modification", []domain.SignalType{domain.ShadowCopyDeleteCmd, domain.MassFileModification}, 85, domain.LevelHigh},
-		{"plus extension burst", []domain.SignalType{domain.ShadowCopyDeleteCmd, domain.MassFileModification, domain.ExtensionChangeBurst}, 95, domain.LevelCritical},
+		{"plus extension burst", []domain.SignalType{domain.ShadowCopyDeleteCmd, domain.MassFileModification, domain.ExtensionChangeBurst}, 94, domain.LevelCritical},
 		{"intel hash alone", []domain.SignalType{domain.IntelHashMatch}, 77, domain.LevelHigh},
 		{"two medium signals", []domain.SignalType{domain.BackupServiceStopped, domain.AgentTamper}, 67, domain.LevelMedium},
 		{"single weak signal", []domain.SignalType{domain.BackupServiceStopped}, 36, domain.LevelLow},
@@ -139,6 +139,77 @@ func TestIndependentSignalsExceedEachAlone(t *testing.T) {
 	both := observeAll(domain.NewEngine(domain.DefaultConfig()), t0, domain.BackupServiceStopped, domain.AgentTamper)
 	if both.Score <= one.Score || both.Score > 100 {
 		t.Fatalf("combined %d must exceed single %d and stay <= 100", both.Score, one.Score)
+	}
+}
+
+func TestSignalFamilies(t *testing.T) {
+	t.Parallel()
+	want := map[domain.SignalType]domain.Family{
+		domain.MassFileModification:   domain.FamilyFileActivity,
+		domain.ExtensionChangeBurst:   domain.FamilyFileActivity,
+		domain.RansomNoteCreated:      domain.FamilyRansomNote,
+		domain.ShadowCopyDeleteCmd:    domain.FamilySabotage,
+		domain.BackupCatalogDeleteCmd: domain.FamilySabotage,
+		domain.BcdeditRecoveryOff:     domain.FamilySabotage,
+		domain.ShadowCopyCountDrop:    domain.FamilySabotage,
+		domain.BackupServiceStopped:   domain.FamilySabotage,
+		domain.DefenderTamper:         domain.FamilySabotage,
+		domain.DefenderDetection:      domain.FamilyDefender,
+		domain.DefenderCFABlock:       domain.FamilyDefender,
+		domain.IntelHashMatch:         domain.FamilyIntel,
+		domain.AgentTamper:            domain.FamilyTamper,
+		domain.CanaryModified:         domain.FamilyCanary,
+	}
+	for typ := range domain.DefaultWeights() {
+		got, ok := want[typ]
+		if !ok {
+			t.Errorf("signal type %s has no expected family in this test", typ)
+			continue
+		}
+		if f := typ.Family(); f != got {
+			t.Errorf("%s family = %q, want %q", typ, f, got)
+		}
+	}
+}
+
+// Corroboration counts families, not types: two types of one family are one
+// witness, so a single family caps at High however loud it is.
+func TestSingleFamilyCapsAtHigh(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	var a domain.Assessment
+	for range 100 {
+		e.Observe(sig(domain.MassFileModification, t0), t0)
+		a = e.Observe(sig(domain.ExtensionChangeBurst, t0), t0)
+	}
+	if a.Level != domain.LevelHigh || a.Score >= 90 {
+		t.Fatalf("file activity alone must stay High, got score=%d level=%v", a.Score, a.Level)
+	}
+}
+
+func TestTwoFamiliesCanReachCritical(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	var a domain.Assessment
+	for range 10 {
+		e.Observe(sig(domain.MassFileModification, t0), t0)
+		e.Observe(sig(domain.ExtensionChangeBurst, t0), t0)
+	}
+	a = e.Observe(sig(domain.RansomNoteCreated, t0), t0)
+	if a.Level != domain.LevelCritical {
+		t.Fatalf("file activity plus a ransom note must reach Critical: %+v", a)
+	}
+}
+
+// A single family never forces Critical by stacking several of its types,
+// even when the raw noisy-OR passes the Critical threshold.
+func TestSabotageTypesAloneStayBelowCritical(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	a := observeAll(e, t0, domain.ShadowCopyDeleteCmd, domain.BackupCatalogDeleteCmd,
+		domain.BcdeditRecoveryOff, domain.ShadowCopyCountDrop, domain.BackupServiceStopped)
+	if a.Level >= domain.LevelCritical {
+		t.Fatalf("sabotage family alone reached %v (score %d)", a.Level, a.Score)
 	}
 }
 

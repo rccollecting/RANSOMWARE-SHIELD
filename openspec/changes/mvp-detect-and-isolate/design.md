@@ -145,10 +145,14 @@ Sin I/O de red en el camino caliente. El enriquecedor calcula hash y firmante cu
 
 1. Por señal `i`: `p_i = severidad × confianza × 0.5^(edad / H)`, con `H = 60 s`. Se descarta lo más viejo que `W = 300 s`.
 2. Por tipo `k`: `P_k = min(tope_k, 1 − Π(1 − p_i))`.
-3. Host: `score = round(100 × (1 − Π_k (1 − P_k)))`.
-4. Disparo directo: `canary_modified` de un proceso no permitido da `score = 100`, sin topes.
+3. Por familia `f` (decisión del CISO, 2026-12-08): `F_f = min(max(tope_k de sus tipos), 1 − Π_k∈f (1 − P_k))`. Los tipos de una misma familia son UN testigo.
+4. Host: `score = round(100 × (1 − Π_f (1 − F_f)))`.
+5. Disparo directo: `canary_modified` de un proceso no permitido da `score = 100`, sin topes.
+6. Critical exige al menos 2 familias distintas con aporte > 0, o un canario. Con una sola familia el score se recorta a `Critical − 1`.
 
-El tope por tipo es la regla de **corroboración**: un sensor ruidoso solo (por ejemplo, renombres masivos de una app de fotos) llega como mucho a High y pide humano. Para Critical hacen falta dos tipos independientes o un canario.
+Familias, fijas en el código (no viajan en la política): `file_activity` = {`mass_file_modification`, `extension_change_burst`}; `ransom_note` = {`ransom_note_created`}; `sabotage` = {`shadow_copy_delete_cmd`, `backup_catalog_delete_cmd`, `bcdedit_recovery_disabled`, `shadow_copy_count_drop`, `backup_service_stopped`, `defender_tamper`}; `defender` = {`defender_detection`, `defender_cfa_block`}; `intel` = {`intel_hash_match`}; `tamper` = {`agent_tamper`}; `canary` = {`canary_modified`}.
+
+El tope por tipo y la regla de familias son la regla de **corroboración**: un sensor ruidoso solo (por ejemplo, un build o una sincronización que emiten escritura masiva Y ráfaga de extensión del mismo proceso) llega como mucho a High y pide humano. Para Critical hacen falta dos familias independientes o un canario. Una ráfaga de renombres más una nota de rescate (o más sabotaje de recuperación) sí corrobora.
 
 Pesos por defecto (viajan en la política y se calibran en sombra):
 
@@ -169,7 +173,7 @@ Pesos por defecto (viajan en la política y se calibran en sombra):
 | `agent_tamper` | 0.7 | 0.7 | 0.49 | 0.60 |
 | `intel_hash_match` (E2) | 0.9 | 0.85 | 0.765 | 0.85 |
 
-Ejemplos: `vssadmin delete` + escritura masiva = 85 (High). Sumale ráfaga de extensión = 95 (Critical). Hash del feed solo = 77 (High); con cualquier comportamiento, Critical.
+Ejemplos: `vssadmin delete` + escritura masiva = 85 (High). Sumale ráfaga de extensión = 94 (Critical; sabotaje y actividad de archivos son dos familias, y la actividad de archivos topa en 0.80). Hash del feed solo = 77 (High); con cualquier comportamiento, Critical.
 
 - **Umbrales**: High ≥ 70, Critical ≥ 90 (en la política).
 - **Histéresis**: bajar de nivel exige `score < umbral − 10` durante 120 s. Se emiten decisiones solo en cambios de nivel.

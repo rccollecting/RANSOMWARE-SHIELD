@@ -23,6 +23,44 @@ const (
 	IntelHashMatch         SignalType = "intel_hash_match"
 )
 
+// Family groups signal types that witness the same behavior. Corroboration
+// counts families, not types: two types of one family are one witness.
+type Family string
+
+// Signal families. The mapping is fixed in code, not carried by the policy.
+const (
+	FamilyFileActivity Family = "file_activity"
+	FamilyRansomNote   Family = "ransom_note"
+	FamilySabotage     Family = "sabotage"
+	FamilyDefender     Family = "defender"
+	FamilyIntel        Family = "intel"
+	FamilyTamper       Family = "tamper"
+	FamilyCanary       Family = "canary"
+)
+
+// Family returns the family of t. An unknown type is its own family, so it
+// can never borrow corroboration from another one.
+func (t SignalType) Family() Family {
+	switch t {
+	case MassFileModification, ExtensionChangeBurst:
+		return FamilyFileActivity
+	case RansomNoteCreated:
+		return FamilyRansomNote
+	case ShadowCopyDeleteCmd, BackupCatalogDeleteCmd, BcdeditRecoveryOff,
+		ShadowCopyCountDrop, BackupServiceStopped, DefenderTamper:
+		return FamilySabotage
+	case DefenderDetection, DefenderCFABlock:
+		return FamilyDefender
+	case IntelHashMatch:
+		return FamilyIntel
+	case AgentTamper:
+		return FamilyTamper
+	case CanaryModified:
+		return FamilyCanary
+	}
+	return Family(t)
+}
+
 // Signal is one normalized observation from a sensor.
 type Signal struct {
 	Type SignalType
