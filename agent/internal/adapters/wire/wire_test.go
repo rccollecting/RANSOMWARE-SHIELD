@@ -10,6 +10,7 @@ import (
 	contracts "ransomware-shield/contracts/gen/go"
 
 	"ransomware-shield/agent/internal/domain"
+	"ransomware-shield/agent/internal/ports"
 )
 
 const sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -207,5 +208,38 @@ func TestEnvelopePayloadRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(doc, fullPolicy()) {
 		t.Fatalf("policy body changed through the contract:\n got %+v", doc)
+	}
+}
+
+func TestAuditEntryRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"policy_rejected_guardrail", "policy_applied", "would_have_acted", "agent_tamper"} {
+		want := ports.AuditEntry{
+			Seq: 7, ID: "0b6f6d5e-1f0e-4c43-9b53-0a7c3f1d2e44",
+			At:   time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+			Kind: kind, Detail: map[string]string{"rule": "thresholds", "detail": "x"},
+			PrevHash: "aa", Hash: "bb",
+		}
+		raw, err := json.Marshal(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gen contracts.AuditEvent
+		strictDecode(t, raw, &gen)
+		if !gen.Kind.Valid() {
+			t.Errorf("kind %q is not in the contract enum", kind)
+		}
+		back, err := json.Marshal(gen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equalKeys(t, "audit "+kind, raw, back)
+		var got ports.AuditEntry
+		if err := json.Unmarshal(back, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("round trip changed the audit entry: got %+v want %+v", got, want)
+		}
 	}
 }

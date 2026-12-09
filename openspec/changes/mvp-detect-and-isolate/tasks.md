@@ -202,9 +202,9 @@ Meta: registro local append-only y encadenado que sobrevive al servidor, y repor
 Specs: `product-security` "Guardrails del agente" (rechazo auditado y reportado, "Replay"); `agent-enrollment` "Persistencia ante reinicio".
 - [x] 1.8b.1 Test primero: `policy_rejected_guardrail` queda en bbolt con hash encadenado; no existe API de borrado; reabrir conserva; una cadena alterada se detecta
 - [x] 1.8b.2 Crear `agent/internal/adapters/store/audit.go` (bucket `audit`, append-only, `prev_hash`, tamaño acotado con rotación que conserva la cabecera de la cadena)
-- [ ] 1.8b.3 Puerto `AuditLog` en `ports` y fake; `ApplyPolicy` y el pipeline lo usan
+- [x] 1.8b.3 Puerto `AuditLog` en `ports` y fake; `ApplyPolicy` y el pipeline lo usan (pipeline: `policy_applied`, `would_have_acted`, `agent_tamper`; el rechazo por guardrail lo audita el store)
 - [x] 1.8b.4 Publicar cada entrada como `evt.<agent>.audit` por el outbox (encolado sin red, orden y dedupe de 1.8)
-- [ ] 1.8b.5 Agregar al OpenAPI el tipo `AuditEvent` (E1: `policy_rejected_guardrail`; los kinds de E2 `policy_reduction_applied`, `command_rejected`, `isolate_without_local_evidence`, `breakglass_used` los suma cada slice que los emite) y regenerar
+- [x] 1.8b.5 Agregar al OpenAPI el tipo `AuditEvent` (E1: `policy_rejected_guardrail`; los kinds de E2 `policy_reduction_applied`, `command_rejected`, `isolate_without_local_evidence`, `breakglass_used` los suma cada slice que los emite) y regenerar
 Tests: `go test ./internal/adapters/store/...` (puro Go, ubuntu).
 
 ## 3. Pista B: servidor

@@ -21,6 +21,7 @@ type rig struct {
 	sink     *fake.Sink
 	isolator *fake.Isolator
 	killer   *fake.Killer
+	audit    *fake.Audit
 	pipeline *app.Pipeline
 }
 
@@ -30,13 +31,14 @@ func canary() domain.Signal {
 
 func newRig(t *testing.T, doc domain.PolicyDoc, enr *fake.Enricher, sigs ...domain.Signal) rig {
 	t.Helper()
-	r := rig{sink: fake.NewSink(), isolator: &fake.Isolator{}, killer: &fake.Killer{}}
+	r := rig{sink: fake.NewSink(), isolator: &fake.Isolator{}, killer: &fake.Killer{}, audit: &fake.Audit{}}
 	deps := app.Deps{
 		Source:        fake.NewSource(sigs...),
 		Sink:          r.sink,
 		Policy:        fake.NewPolicyStore(domain.Trust{}, doc),
 		Isolator:      r.isolator,
 		Killer:        r.killer,
+		Audit:         r.audit,
 		Clock:         fake.NewClock(t0),
 		EnrichTimeout: 50 * time.Millisecond,
 	}
@@ -248,9 +250,10 @@ func TestHotReloadAppliesNewThresholdsKeepingState(t *testing.T) {
 	first := domain.Signal{Type: domain.BackupServiceStopped, At: t0, PID: 77}
 	second := domain.Signal{Type: domain.AgentTamper, At: t0, PID: 78}
 	sink := fake.NewSink()
+	audit := &fake.Audit{}
 	p := app.NewPipeline(app.Deps{
 		Source: fake.NewSource(first, second), Enricher: hook, Sink: sink,
-		Policy: store, Clock: fake.NewClock(t0),
+		Policy: store, Clock: fake.NewClock(t0), Audit: audit,
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -263,6 +266,54 @@ func TestHotReloadAppliesNewThresholdsKeepingState(t *testing.T) {
 	ds := decisions(sink.Published())
 	if len(ds) != 1 || ds[0].Level != domain.LevelHigh || ds[0].Score != 67 {
 		t.Fatalf("want one High decision with score 67 after reload, got %+v", ds)
+	}
+	es := audit.Entries()
+	// The second signal is itself a tamper signal, so it is audited too.
+	if len(es) != 3 || es[0].Kind != "policy_applied" || es[0].Detail["version"] != "2" ||
+		es[1].Kind != "agent_tamper" || es[2].Kind != "would_have_acted" {
+		t.Fatalf("want policy_applied v2, agent_tamper, would_have_acted, got %+v", es)
+	}
+}
+
+func auditKinds(a *fake.Audit) []string {
+	var out []string
+	for _, e := range a.Entries() {
+		out = append(out, e.Kind)
+	}
+	return out
+}
+
+func TestAuditRecordsDecisionThatWouldHaveActed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, domain.DefaultPolicyDoc(), nil, canary())
+	r.run(t)
+	es := r.audit.Entries()
+	if len(es) != 1 || es[0].Kind != "would_have_acted" {
+		t.Fatalf("want one would_have_acted entry, got %+v", es)
+	}
+	d := es[0].Detail
+	if d["level"] != "critical" || d["score"] != "100" || !strings.Contains(d["actions"], "isolate_full") {
+		t.Errorf("detail lacks the decision: %+v", d)
+	}
+}
+
+func TestAuditRecordsTamperSignals(t *testing.T) {
+	t.Parallel()
+	tamper := domain.Signal{Type: domain.AgentTamper, At: t0, PID: 9}
+	r := newRig(t, domain.DefaultPolicyDoc(), nil, tamper)
+	r.run(t)
+	if got := auditKinds(r.audit); !slices.Equal(got, []string{"agent_tamper"}) {
+		t.Fatalf("audit kinds = %v, want [agent_tamper]", got)
+	}
+}
+
+func TestAuditStaysEmptyForQuietTraffic(t *testing.T) {
+	t.Parallel()
+	weak := domain.Signal{Type: domain.BackupServiceStopped, At: t0, PID: 77}
+	r := newRig(t, domain.DefaultPolicyDoc(), nil, weak)
+	r.run(t)
+	if got := auditKinds(r.audit); len(got) != 0 {
+		t.Fatalf("unexpected audit entries: %v", got)
 	}
 }
 

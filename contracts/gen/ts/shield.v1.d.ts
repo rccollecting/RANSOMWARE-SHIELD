@@ -347,6 +347,22 @@ export interface components {
                 detail?: string;
             };
         };
+        /** @description One entry of the agent local audit log, published as evt.<agent>.audit. Entries form a hash chain: hash covers the entry and prev_hash, so an edit or a removal is detectable. E2 kinds (policy_reduction_applied, command_rejected, isolate_without_local_evidence, breakglass_used) are added by the slice that emits them. */
+        AuditEvent: {
+            /** Format: int64 */
+            seq: number;
+            /** @description Dedup key (Nats-Msg-Id) */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "policy_rejected_guardrail" | "policy_applied" | "would_have_acted" | "agent_tamper";
+            detail?: {
+                [key: string]: string;
+            };
+            prev_hash: string;
+            hash: string;
+        };
         EnrollRequest: {
             token: string;
             /** @description PEM PKCS#10 */

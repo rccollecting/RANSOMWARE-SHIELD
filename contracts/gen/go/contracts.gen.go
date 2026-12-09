@@ -76,6 +76,30 @@ func (e AllowlistEntryKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditEventKind.
+const (
+	AgentTamper             AuditEventKind = "agent_tamper"
+	PolicyApplied           AuditEventKind = "policy_applied"
+	PolicyRejectedGuardrail AuditEventKind = "policy_rejected_guardrail"
+	WouldHaveActed          AuditEventKind = "would_have_acted"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventKind enum.
+func (e AuditEventKind) Valid() bool {
+	switch e {
+	case AgentTamper:
+		return true
+	case PolicyApplied:
+		return true
+	case PolicyRejectedGuardrail:
+		return true
+	case WouldHaveActed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EnvelopePayloadKind.
 const (
 	EnvelopePayloadKindCommand    EnvelopePayloadKind = "command"
@@ -201,6 +225,22 @@ type AllowlistEntry struct {
 
 // AllowlistEntryKind defines model for AllowlistEntry.Kind.
 type AllowlistEntryKind string
+
+// AuditEvent One entry of the agent local audit log, published as evt.<agent>.audit. Entries form a hash chain: hash covers the entry and prev_hash, so an edit or a removal is detectable. E2 kinds (policy_reduction_applied, command_rejected, isolate_without_local_evidence, breakglass_used) are added by the slice that emits them.
+type AuditEvent struct {
+	At     time.Time          `json:"at"`
+	Detail *map[string]string `json:"detail,omitempty"`
+	Hash   string             `json:"hash"`
+
+	// Id Dedup key (Nats-Msg-Id)
+	Id       string         `json:"id"`
+	Kind     AuditEventKind `json:"kind"`
+	PrevHash string         `json:"prev_hash"`
+	Seq      int64          `json:"seq"`
+}
+
+// AuditEventKind defines model for AuditEvent.Kind.
+type AuditEventKind string
 
 // Decision defines model for Decision.
 type Decision struct {

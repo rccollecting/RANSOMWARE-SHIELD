@@ -27,6 +27,9 @@ type Deps struct {
 	Isolator ports.Isolator
 	Killer   ports.ProcessKiller
 	Clock    ports.Clock
+	// Audit is optional: policy applied, decisions that would have acted and
+	// tamper signals go to the local append-only audit.
+	Audit ports.AuditLog
 
 	Host          domain.HostProfile
 	KillSwitch    domain.KillSwitch
@@ -41,7 +44,9 @@ type Pipeline struct {
 	d      Deps
 	engine *domain.Engine
 	cfg    domain.Config // what the engine runs now, to detect a policy change
-	nextID int
+	// version is the policy version in force, to audit when it changes.
+	version int64
+	nextID  int
 }
 
 // NewPipeline builds a pipeline. The engine takes its parameters from the
@@ -51,7 +56,7 @@ func NewPipeline(d Deps) *Pipeline {
 		d.EnrichTimeout = DefaultEnrichTimeout
 	}
 	cfg := d.Policy.Current().Config()
-	return &Pipeline{d: d, engine: domain.NewEngine(cfg), cfg: cfg}
+	return &Pipeline{d: d, engine: domain.NewEngine(cfg), cfg: cfg, version: d.Policy.Current().Version}
 }
 
 // Run consumes the source until it ends or ctx is done. Signals are scored
@@ -84,6 +89,9 @@ func (p *Pipeline) handle(ctx context.Context, s domain.Signal) {
 
 	doc := p.d.Policy.Current()
 	p.reload(doc)
+	if s.Type == domain.AgentTamper {
+		p.audit("agent_tamper", map[string]string{"pid": fmt.Sprint(s.PID), "image": s.Image})
+	}
 	a := p.engine.Observe(s, now)
 	policy, err := doc.ToPolicy()
 	if err != nil {
@@ -100,6 +108,7 @@ func (p *Pipeline) handle(ctx context.Context, s domain.Signal) {
 			p.report(err)
 		}
 	}
+	p.auditWouldHave(a, actions)
 	p.publish(ctx, domain.AgentEvent{Type: domain.EventDecision, At: now, Decision: &domain.Decision{
 		At: now, Score: a.Score, Level: a.Level, Previous: a.Previous, PID: a.PID,
 		Image: a.Image, Contributions: a.Contributions, Actions: actions,
@@ -110,6 +119,10 @@ func (p *Pipeline) handle(ctx context.Context, s domain.Signal) {
 // different config, keeping the evidence already accumulated. Only the
 // scoring goroutine calls it, so the engine needs no locking.
 func (p *Pipeline) reload(doc domain.PolicyDoc) {
+	if doc.Version != p.version {
+		p.version = doc.Version
+		p.audit("policy_applied", map[string]string{"version": fmt.Sprint(doc.Version), "mode": doc.Mode})
+	}
 	cfg := doc.Config()
 	if reflect.DeepEqual(cfg, p.cfg) {
 		return
@@ -160,6 +173,30 @@ func (p *Pipeline) publish(ctx context.Context, e domain.AgentEvent) {
 	e.ID = fmt.Sprintf("evt-%06d", p.nextID)
 	if err := p.d.Sink.Publish(ctx, e); err != nil {
 		p.report(fmt.Errorf("publish %s: %w", e.Type, err))
+	}
+}
+
+// audit appends to the local audit log; a failure is reported, never fatal.
+func (p *Pipeline) audit(kind string, detail map[string]string) {
+	if p.d.Audit == nil {
+		return
+	}
+	if _, err := p.d.Audit.Append(kind, detail); err != nil {
+		p.report(fmt.Errorf("audit %s: %w", kind, err))
+	}
+}
+
+// auditWouldHave records a decision that, outside shadow mode or with the
+// kill switch off, would have acted.
+func (p *Pipeline) auditWouldHave(a domain.Assessment, actions []domain.Action) {
+	for _, act := range actions {
+		if act.Kind == domain.ActionLogWouldHave {
+			p.audit("would_have_acted", map[string]string{
+				"level": a.Level.String(), "score": fmt.Sprint(a.Score),
+				"pid": fmt.Sprint(a.PID), "actions": act.Detail,
+			})
+			return
+		}
 	}
 }
 
