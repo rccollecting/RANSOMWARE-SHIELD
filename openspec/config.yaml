@@ -3,28 +3,28 @@ schema: spec-driven
 context: |
   Product: multi-tenant SOC that detects ransomware behavior on endpoints and network; auto-isolates an infected device when its per-host risk score reaches Critical; sends immediate incident reports; web + mobile dashboards.
   Deployment: control plane on a separate Linux server (likely Docker); developed on Windows; private GitHub repo.
-  Tech stack: Not decided yet (greenfield — chosen in sdd-design)
-  Architecture: Not decided yet (greenfield — chosen in sdd-design)
-  Testing: Not decided yet (greenfield — chosen in sdd-design)
-  Style: Not decided yet (greenfield — chosen in sdd-design). Only .editorconfig exists.
+  Tech stack: Go 1.27 (agent, server, contracts) via go.work; pnpm 12 workspace (Next.js web, Expo mobile); NATS JetStream; Postgres with RLS.
+  Architecture: monorepo, hexagonal (ports and adapters); agent domain is pure Go testable on Linux; see design.md.
+  Testing: go test per module (+ -tags=integration for Windows/Docker); pnpm test for web/mobile.
+  Style: golangci-lint v2, gofmt, .editorconfig; security scanners in CI (govulncheck, gosec, gitleaks, pnpm audit).
   Docs: user-facing docs in Spanish (Rioplatense).
 
-strict_tdd: false
-# NOTE: Strict TDD Mode unavailable — no test runner detected (greenfield). Re-evaluate after sdd-design picks a stack.
+strict_tdd: true
+# 2026-12-08: enabled by the orchestrator after slice 1.1a installed test runners (security product: tests first).
 
 testing:
-  strict_tdd: false
+  strict_tdd: true
   detected: 2026-12-08
-  test_runner: NOT FOUND
+  test_runner: go test (per module), pnpm --filter <pkg> test
   layers:
-    unit: NOT INSTALLED
-    integration: NOT INSTALLED
-    e2e: NOT INSTALLED
-  coverage: NOT AVAILABLE
+    unit: go test; vitest/jest per JS package as they are added
+    integration: go test -tags=integration (Windows admin for agent adapters; Docker for server)
+    e2e: added in slice 1.40 (web)
+  coverage: go test -cover
   quality_tools:
-    linter: NOT AVAILABLE
-    type_checker: NOT AVAILABLE
-    formatter: NOT AVAILABLE
+    linter: golangci-lint (CI only locally unavailable), pnpm -r lint
+    type_checker: go vet, pnpm -r typecheck
+    formatter: gofmt
 
 rules:
   proposal:
