@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "adjacent", "signal": "shadow_copy_delete_cmd", "images": ["toolx"], "attribute": "parent", "all": ["frob widgets"]},
+    {"id": "any_order", "signal": "bcdedit_recovery_disabled", "images": ["tooly"], "all": ["alpha", "beta"]},
+    {"id": "alternatives", "signal": "backup_catalog_delete_cmd", "images": ["toolz", "toolz2"], "all": ["mode on|yes|1"]},
+    {"id": "wildcards", "signal": "defender_tamper", "images": ["toolw"], "all": ["-flag* enable"], "any": ["*alpha*", "beta*", "*gamma"]},
+    {"id": "line_scope", "signal": "defense_evasion", "scope": "line", "images": ["objq"], "any": ["*erase*", "purge-*"]}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "vssadmin_delete_shadows", "signal": "shadow_copy_delete_cmd", "attribute": "parent", "images": ["vssadmin"], "all": ["delete shadows"]},
+    {"id": "vssadmin_resize_shadowstorage", "signal": "shadow_copy_delete_cmd", "attribute": "parent", "images": ["vssadmin"], "all": ["resize shadowstorage"]},
+    {"id": "wmic_shadowcopy_delete", "signal": "shadow_copy_delete_cmd", "attribute": "parent", "images": ["wmic"], "all": ["shadowcopy", "delete"]},
+    {"id": "wmi_shadowcopy_delete", "signal": "shadow_copy_delete_cmd", "scope": "line", "images": ["win32_shadowcopy"], "any": ["*delete*", "remove-*"]},
+    {"id": "diskshadow_delete_shadows", "signal": "shadow_copy_delete_cmd", "attribute": "parent", "images": ["diskshadow"], "all": ["delete shadows"]},
+    {"id": "bcdedit_recovery_disabled", "signal": "bcdedit_recovery_disabled", "attribute": "parent", "images": ["bcdedit"], "any": ["recoveryenabled no|off|false|0", "bootstatuspolicy ignoreallfailures"]},
+    {"id": "wbadmin_delete", "signal": "backup_catalog_delete_cmd", "attribute": "parent", "images": ["wbadmin"], "any": ["delete catalog", "delete systemstatebackup", "delete backup"]},
+    {"id": "backup_service_stop", "signal": "backup_service_stopped", "attribute": "parent", "images": ["net", "net1", "sc"], "all": ["stop"], "any": ["*vss*", "swprv", "wbengine", "sdrsvc", "*backup*", "*veeam*", "*acronis*", "*sql*", "shadow copy"]},
+    {"id": "backup_service_disable", "signal": "backup_service_stopped", "attribute": "parent", "images": ["sc"], "all": ["config", "start disabled"], "any": ["*vss*", "swprv", "wbengine", "sdrsvc", "*backup*", "*veeam*", "*acronis*", "*sql*"]},
+    {"id": "backup_service_stop_ps", "signal": "backup_service_stopped", "scope": "line", "images": ["stop-service"], "any": ["*vss*", "swprv", "wbengine", "sdrsvc", "*backup*", "*veeam*", "*acronis*", "*sql*"]},
+    {"id": "defender_service_stop", "signal": "defender_tamper", "attribute": "parent", "images": ["net", "net1", "sc"], "all": ["stop"], "any": ["windefend", "wdfilter", "wdnissvc", "wdboot", "sense", "mpssvc"]},
+    {"id": "defender_pref_disable", "signal": "defender_tamper", "images": ["set-mppreference"], "all": ["-disable* $true|1|true"]},
+    {"id": "defender_pref_exclusion", "signal": "defender_tamper", "images": ["add-mppreference"], "all": ["-exclusion*"]},
+    {"id": "defender_registry_disable", "signal": "defender_tamper", "attribute": "parent", "images": ["reg"], "all": ["add"], "any": ["*disableantispyware*", "*disablerealtimemonitoring*", "*disablebehaviormonitoring*"]},
+    {"id": "defender_remove_definitions", "signal": "defender_tamper", "attribute": "parent", "images": ["mpcmdrun"], "all": ["-removedefinitions"]},
+    {"id": "event_log_cleared_cli", "signal": "defense_evasion", "attribute": "parent", "images": ["wevtutil"], "all": ["cl|clear-log"]},
+    {"id": "event_log_cleared_ps", "signal": "defense_evasion", "images": ["clear-eventlog", "remove-eventlog"]}
+  ]
+}
