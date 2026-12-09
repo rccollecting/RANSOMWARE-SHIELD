@@ -1,0 +1,53 @@
+schema: spec-driven
+
+context: |
+  Product: multi-tenant SOC that detects ransomware behavior on endpoints and network; auto-isolates an infected device when its per-host risk score reaches Critical; sends immediate incident reports; web + mobile dashboards.
+  Deployment: control plane on a separate Linux server (likely Docker); developed on Windows; private GitHub repo.
+  Tech stack: Not decided yet (greenfield — chosen in sdd-design)
+  Architecture: Not decided yet (greenfield — chosen in sdd-design)
+  Testing: Not decided yet (greenfield — chosen in sdd-design)
+  Style: Not decided yet (greenfield — chosen in sdd-design). Only .editorconfig exists.
+  Docs: user-facing docs in Spanish (Rioplatense).
+
+strict_tdd: false
+# NOTE: Strict TDD Mode unavailable — no test runner detected (greenfield). Re-evaluate after sdd-design picks a stack.
+
+testing:
+  strict_tdd: false
+  detected: 2026-12-08
+  test_runner: NOT FOUND
+  layers:
+    unit: NOT INSTALLED
+    integration: NOT INSTALLED
+    e2e: NOT INSTALLED
+  coverage: NOT AVAILABLE
+  quality_tools:
+    linter: NOT AVAILABLE
+    type_checker: NOT AVAILABLE
+    formatter: NOT AVAILABLE
+
+rules:
+  proposal:
+    - Include rollback plan for risky changes
+    - Identify affected modules/packages
+    - Detection/isolation must not depend on the cloud or on an LLM in the hot path
+  specs:
+    - Use Given/When/Then format for scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+  design:
+    - Include sequence diagrams for complex flows
+    - Document architecture decisions with rationale
+    - Document the deployment topology (edge sensors/agents vs central server)
+    - Every automated response action needs a false-positive mitigation (allowlist, threshold, human approval)
+  tasks:
+    - Group tasks by phase (infrastructure, implementation, testing)
+    - Use hierarchical numbering (1.1, 1.2, etc.)
+    - Keep tasks small enough to complete in one session
+  apply:
+    - Follow existing code patterns and conventions
+    - Load relevant coding skills for the project stack
+  verify:
+    - Run tests if test infrastructure exists
+    - Compare implementation against every spec scenario
+  archive:
+    - Warn before merging destructive deltas (large removals)
