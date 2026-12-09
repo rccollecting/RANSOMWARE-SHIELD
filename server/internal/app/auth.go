@@ -37,6 +37,9 @@ type Store interface {
 	LookupSession(ctx context.Context, tokenHash []byte, now time.Time) (domain.Session, error)
 	RevokeSession(ctx context.Context, p domain.Principal) error
 	CreateUser(ctx context.Context, p domain.Principal, email, passwordHash string, role domain.Role, sourceIP string) (string, error)
+	SetUserDisabled(ctx context.Context, actor domain.Principal, userID string, disabled bool, sourceIP string) error
+	Unlock(ctx context.Context, actor domain.Principal, userID, sourceIP string) error
+	ResetTOTP(ctx context.Context, actor domain.Principal, userID, sourceIP string) error
 
 	RegisterFailure(ctx context.Context, p domain.Principal, now time.Time, sourceIP string) (locked bool, err error)
 	ResetFailures(ctx context.Context, p domain.Principal) error
@@ -78,7 +81,11 @@ func (a *Auth) Routes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/auth/totp/enroll", a.authenticate(http.HandlerFunc(a.totpEnroll), true))
 	mux.Handle("POST /api/v1/auth/totp/confirm", a.authenticate(http.HandlerFunc(a.totpConfirm), true))
 
-	mux.Handle("POST /api/v1/users", a.Authenticate(a.Require(domain.ActionManageUsers)(http.HandlerFunc(a.createUser))))
+	owner := a.Require(domain.ActionManageUsers)
+	mux.Handle("POST /api/v1/users", a.Authenticate(owner(http.HandlerFunc(a.createUser))))
+	mux.Handle("POST /api/v1/users/{id}/disable", a.Authenticate(owner(http.HandlerFunc(a.disableUser))))
+	mux.Handle("POST /api/v1/users/{id}/unlock", a.Authenticate(owner(http.HandlerFunc(a.unlockUser))))
+	mux.Handle("POST /api/v1/users/{id}/reset-totp", a.Authenticate(owner(http.HandlerFunc(a.resetUserTOTP))))
 }
 
 // Authenticate requires a valid session cookie of a user with TOTP enrolled

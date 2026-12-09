@@ -464,6 +464,28 @@ func TestFiveFailuresLockTheAccountAndAnotherOwnerUnlocks(t *testing.T) {
 	}
 }
 
+func TestOwnerUnlocksAnotherOwnerBeforeTheLockExpires(t *testing.T) {
+	e := newAuthEnv(t)
+	for i := 0; i < MaxFailures; i++ {
+		e.do("POST", "/api/v1/auth/login", e.loginBody("owner@a.test", "wrong", ""), nil, "")
+	}
+	if len(e.store.locks) != 1 {
+		t.Fatalf("setup: account not locked: %v", e.store.locks)
+	}
+	c, csrf := e.login(t, "owner2@a.test", "owner2-pw-123", viewerSecret)
+	if rec := e.do("POST", "/api/v1/users/u-owner/unlock", "", c, csrf); rec.Code != http.StatusNoContent {
+		t.Fatalf("unlock: %d %s", rec.Code, rec.Body)
+	}
+	e.nextStep()
+	if rec := e.do("POST", "/api/v1/auth/login", e.loginBody("owner@a.test", "owner-pw-123", e.code(t, ownerSecret)), nil, ""); rec.Code != http.StatusOK {
+		t.Errorf("login after unlock: %d, want 200", rec.Code)
+	}
+	vc, vcsrf := e.login(t, "viewer@a.test", "viewer-pw-123", viewerSecret)
+	if rec := e.do("POST", "/api/v1/users/u-owner/unlock", "", vc, vcsrf); rec.Code != http.StatusForbidden {
+		t.Errorf("a viewer must not unlock: %d, want 403", rec.Code)
+	}
+}
+
 func TestTenAttemptsPerMinuteFromAnIPThenTooManyWithoutEvaluatingCredentials(t *testing.T) {
 	e := newAuthEnv(t)
 	for i := 0; i < IPAttempts; i++ {
@@ -495,5 +517,70 @@ func TestTOTPCodeWorksOnlyOnce(t *testing.T) {
 	}
 	if rec := e.do("POST", "/api/v1/auth/login", body, nil, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("replayed code: %d, want 401", rec.Code)
+	}
+}
+
+func TestDisableUserNeedsOwnerAndFreshTOTP(t *testing.T) {
+	e := newAuthEnv(t)
+	c, csrf := e.login(t, "owner@a.test", "owner-pw-123", ownerSecret)
+
+	// The code consumed by the login cannot authorize the action (one use).
+	reuse := `{"totp_code":"` + e.code(t, ownerSecret) + `"}`
+	if rec := e.do("POST", "/api/v1/users/u-viewer/disable", reuse, c, csrf); rec.Code != http.StatusForbidden {
+		t.Errorf("reused code: %d, want 403", rec.Code)
+	}
+	if rec := e.do("POST", "/api/v1/users/u-viewer/disable", `{}`, c, csrf); rec.Code != http.StatusForbidden {
+		t.Errorf("no code: %d, want 403", rec.Code)
+	}
+	if len(e.store.disabled) != 0 {
+		t.Fatal("user disabled without re-authentication")
+	}
+	e.nextStep()
+	fresh := `{"totp_code":"` + e.code(t, ownerSecret) + `"}`
+	if rec := e.do("POST", "/api/v1/users/u-viewer/disable", fresh, c, csrf); rec.Code != http.StatusNoContent {
+		t.Fatalf("fresh code: %d %s, want 204", rec.Code, rec.Body)
+	}
+	if len(e.store.disabled) != 1 || e.store.disabled[0] != "u-viewer" {
+		t.Errorf("disabled = %v, want [u-viewer]", e.store.disabled)
+	}
+	if rec := e.do("POST", "/api/v1/users/u-missing/disable", fresh, c, csrf); rec.Code != http.StatusForbidden {
+		t.Errorf("replay of the same fresh code: %d, want 403", rec.Code)
+	}
+}
+
+func TestDisableUnknownUserIs404AndFiveBadStepUpCodesLock(t *testing.T) {
+	e := newAuthEnv(t)
+	c, csrf := e.login(t, "owner@a.test", "owner-pw-123", ownerSecret)
+	e.nextStep()
+	ok := `{"totp_code":"` + e.code(t, ownerSecret) + `"}`
+	if rec := e.do("POST", "/api/v1/users/u-missing/disable", ok, c, csrf); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown user: %d, want 404", rec.Code)
+	}
+	for i := 0; i < MaxFailures; i++ {
+		e.do("POST", "/api/v1/users/u-viewer/disable", `{"totp_code":"000000"}`, c, csrf)
+	}
+	if len(e.store.locks) != 1 {
+		t.Errorf("bad step-up codes must count toward the lock: locks=%v", e.store.locks)
+	}
+}
+
+func TestResetTOTPOfAnotherOwnerNeedsStepUpAndNotSelf(t *testing.T) {
+	e := newAuthEnv(t)
+	c, csrf := e.login(t, "owner@a.test", "owner-pw-123", ownerSecret)
+	e.nextStep()
+	code := `{"totp_code":"` + e.code(t, ownerSecret) + `"}`
+	if rec := e.do("POST", "/api/v1/users/u-owner/reset-totp", code, c, csrf); rec.Code != http.StatusBadRequest {
+		t.Errorf("self reset: %d, want 400", rec.Code)
+	}
+	if rec := e.do("POST", "/api/v1/users/u-owner2/reset-totp", `{}`, c, csrf); rec.Code != http.StatusForbidden {
+		t.Errorf("without step-up: %d, want 403", rec.Code)
+	}
+	e.nextStep()
+	code = `{"totp_code":"` + e.code(t, ownerSecret) + `"}`
+	if rec := e.do("POST", "/api/v1/users/u-owner2/reset-totp", code, c, csrf); rec.Code != http.StatusNoContent {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body)
+	}
+	if len(e.store.resets) != 1 || e.store.resets[0] != "u-owner2" {
+		t.Errorf("resets = %v, want [u-owner2]", e.store.resets)
 	}
 }

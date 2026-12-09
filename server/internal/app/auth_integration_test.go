@@ -159,34 +159,96 @@ func count(actions []string, want string) (n int) {
 	return n
 }
 
-func TestFirstLoginEnrollsTOTPThenCodeIsRequiredAndFailuresLockAndAudit(t *testing.T) {
+func TestTOTPEnrollmentStepUpDisableAndNextRequestRejected(t *testing.T) {
 	s := newStack(t)
-	victimID := s.addUser("victim@a.test", domain.RoleViewer)
-	oc := s.enrolled("owner@a.test") // restricted session, enroll, confirm
+	s.addUser("viewer@a.test", domain.RoleViewer)
+	viewerID := ""
+	if acct, err := s.st.LookupLogin(context.Background(), "viewer@a.test"); err == nil {
+		viewerID = acct.UserID
+	}
 
+	oc := s.enrolled("owner@a.test")
+	s.now = s.now.Add(30 * time.Second)
+	vc := s.enrolled("viewer@a.test")
+
+	if r := s.do("POST", "/api/v1/hosts/h/protected", "", vc); r.Code != http.StatusForbidden {
+		t.Errorf("viewer marking protected: %d, want 403", r.Code)
+	}
 	if r := s.do("POST", "/api/v1/hosts/h/protected", "", oc); r.Code != http.StatusNoContent {
-		t.Fatalf("owner after enrolling: %d, want 204", r.Code)
+		t.Fatalf("owner marking protected: %d, want 204", r.Code)
 	}
-	// Password alone no longer logs in, and the old code cannot be replayed.
-	if c, rec := s.login("owner@a.test", ""); c != nil || rec.Code != http.StatusUnauthorized {
-		t.Errorf("login without code: %d, want 401", rec.Code)
-	}
-	if c, rec := s.login("owner@a.test", s.code(oc)); c != nil || rec.Code != http.StatusUnauthorized {
-		t.Errorf("replayed enrollment code: %d, want 401", rec.Code)
+
+	// Step-up: the code used by enrollment is spent; a fresh one is needed.
+	spent, _ := app.TOTPCodeAt(oc.secret, s.now.Add(-30*time.Second))
+	if r := s.do("POST", "/api/v1/users/"+viewerID+"/disable", `{"totp_code":"`+spent+`"}`, oc); r.Code != http.StatusForbidden {
+		t.Errorf("spent code: %d, want 403", r.Code)
 	}
 	s.now = s.now.Add(60 * time.Second)
-	if c, rec := s.login("owner@a.test", s.code(oc)); c == nil {
-		t.Errorf("login with a fresh code: %d %s", rec.Code, rec.Body)
+	if r := s.do("POST", "/api/v1/users/"+viewerID+"/disable", `{"totp_code":"`+s.code(oc)+`"}`, oc); r.Code != http.StatusNoContent {
+		t.Fatalf("disable with fresh code: %d %s", r.Code, r.Body)
 	}
+	if r := s.do("POST", "/api/v1/hosts/h/protected", "", vc); r.Code != http.StatusUnauthorized {
+		t.Errorf("disabled viewer next request: %d, want 401", r.Code)
+	}
+	if got := s.auditActions(s.tid); count(got, "user.disable") != 1 || count(got, "user.totp_enroll") != 2 {
+		t.Errorf("audit = %v, want 1 user.disable and 2 user.totp_enroll", got)
+	}
+}
+
+func TestLockoutIsAuditedAndAnotherOwnerUnlocks(t *testing.T) {
+	s := newStack(t)
+	victimID := s.addUser("victim@a.test", domain.RoleViewer)
+	s.addUser("owner2@a.test", domain.RoleOwner)
+	s.now = s.now.Add(time.Second)
+	victim := s.enrolled("victim@a.test")
+	s.now = s.now.Add(30 * time.Second)
+	owner2 := s.enrolled("owner2@a.test")
 
 	for i := 0; i < 5; i++ {
-		s.do("POST", "/api/v1/auth/login", `{"email":"victim@a.test","password":"bad","totp_code":""}`, nil)
+		rec := s.do("POST", "/api/v1/auth/login", `{"email":"victim@a.test","password":"bad","totp_code":""}`, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("bad password %d: %d", i+1, rec.Code)
+		}
 	}
-	acct, err := s.st.LookupLogin(context.Background(), "victim@a.test")
-	if err != nil || acct.UserID != victimID || acct.LockedUntil == nil || !acct.LockedUntil.After(s.now) {
-		t.Fatalf("victim after 5 failures: %+v err=%v, want locked", acct, err)
+	s.now = s.now.Add(30 * time.Second)
+	if c, rec := s.login("victim@a.test", s.code(victim)); c != nil {
+		t.Fatalf("locked account logged in: %d", rec.Code)
 	}
-	if got := s.auditActions(s.tid); count(got, "account.locked") != 1 || count(got, "user.totp_enroll") != 1 {
-		t.Errorf("audit = %v, want one account.locked and one user.totp_enroll", got)
+	if got := s.auditActions(s.tid); count(got, "account.locked") != 1 {
+		t.Errorf("audit = %v, want exactly one account.locked", got)
+	}
+
+	if r := s.do("POST", "/api/v1/users/"+victimID+"/unlock", "", owner2); r.Code != http.StatusNoContent {
+		t.Fatalf("unlock: %d %s", r.Code, r.Body)
+	}
+	s.now = s.now.Add(30 * time.Second)
+	if c, rec := s.login("victim@a.test", s.code(victim)); c == nil {
+		t.Errorf("login after unlock: %d %s", rec.Code, rec.Body)
+	}
+	if got := s.auditActions(s.tid); count(got, "user.unlock") != 1 {
+		t.Errorf("audit = %v, want one user.unlock", got)
+	}
+}
+
+func TestOwnerResetsAnotherOwnersTOTPAndTheirSessionsDie(t *testing.T) {
+	s := newStack(t)
+	o2ID := s.addUser("owner2@a.test", domain.RoleOwner)
+	oc := s.enrolled("owner@a.test")
+	s.now = s.now.Add(30 * time.Second)
+	o2 := s.enrolled("owner2@a.test")
+
+	s.now = s.now.Add(30 * time.Second)
+	if r := s.do("POST", "/api/v1/users/"+o2ID+"/reset-totp", `{"totp_code":"`+s.code(oc)+`"}`, oc); r.Code != http.StatusNoContent {
+		t.Fatalf("reset: %d %s", r.Code, r.Body)
+	}
+	if r := s.do("POST", "/api/v1/hosts/h/protected", "", o2); r.Code != http.StatusUnauthorized {
+		t.Errorf("session of the reset user: %d, want 401", r.Code)
+	}
+	c, rec := s.login("owner2@a.test", "")
+	if c == nil || !strings.Contains(rec.Body.String(), `"totp_enrollment_required":true`) {
+		t.Fatalf("after reset the next login must enroll again: %d %s", rec.Code, rec.Body)
+	}
+	if got := s.auditActions(s.tid); count(got, "user.totp_reset") != 1 {
+		t.Errorf("audit = %v, want one user.totp_reset", got)
 	}
 }

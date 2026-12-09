@@ -29,14 +29,14 @@ func main() {
 
 func run(args []string, getenv func(string) string) error {
 	if len(args) == 0 {
-		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|tenant")
+		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|tenant|user")
 	}
 	switch args[0] {
-	case "api", "migrate", "tenant":
+	case "api", "migrate", "tenant", "user":
 	case "ingest", "worker", "pki":
 		return fmt.Errorf("subcommand %q is not implemented yet", args[0])
 	default:
-		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|tenant)", args[0])
+		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|tenant|user)", args[0])
 	}
 
 	cfg, err := app.Load(getenv)
@@ -52,6 +52,8 @@ func run(args []string, getenv func(string) string) error {
 	switch args[0] {
 	case "tenant":
 		return tenantCommand(ctx, cfg, args[1:])
+	case "user":
+		return userCommand(ctx, cfg, args[1:])
 	}
 	return serve(ctx, cfg)
 }

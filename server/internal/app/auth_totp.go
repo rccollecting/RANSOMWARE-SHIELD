@@ -48,6 +48,22 @@ func (a *Auth) RequireRecentTOTP(ctx context.Context, p domain.Principal, code, 
 	return nil
 }
 
+// stepUp reads {"totp_code"} and requires it; it answers 403 itself on failure.
+func (a *Auth) stepUp(w http.ResponseWriter, r *http.Request) (domain.Principal, bool) {
+	p, _ := PrincipalFrom(r.Context())
+	var in struct {
+		TOTPCode string `json:"totp_code"`
+	}
+	if !decode(w, r, &in) {
+		return p, false
+	}
+	if err := a.RequireRecentTOTP(r.Context(), p, in.TOTPCode, a.clientIP(r)); err != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return p, false
+	}
+	return p, true
+}
+
 func (a *Auth) totpEnroll(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	s, _ := r.Context().Value(sessionKey{}).(domain.Session)
@@ -101,4 +117,43 @@ func (a *Auth) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// userAction maps a store error of an admin action on another user to HTTP.
+func userActionStatus(w http.ResponseWriter, err error) {
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, domain.ErrNotFound):
+		http.Error(w, "not found", http.StatusNotFound)
+	default:
+		slog.Error("user action", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+func (a *Auth) disableUser(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.stepUp(w, r)
+	if !ok {
+		return
+	}
+	userActionStatus(w, a.Store.SetUserDisabled(r.Context(), p, r.PathValue("id"), true, a.clientIP(r)))
+}
+
+func (a *Auth) unlockUser(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	userActionStatus(w, a.Store.Unlock(r.Context(), p, r.PathValue("id"), a.clientIP(r)))
+}
+
+func (a *Auth) resetUserTOTP(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	if r.PathValue("id") == p.UserID {
+		http.Error(w, "another owner must reset your TOTP", http.StatusBadRequest)
+		return
+	}
+	p, ok := a.stepUp(w, r)
+	if !ok {
+		return
+	}
+	userActionStatus(w, a.Store.ResetTOTP(r.Context(), p, r.PathValue("id"), a.clientIP(r)))
 }
