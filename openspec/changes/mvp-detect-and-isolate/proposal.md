@@ -89,7 +89,7 @@ None (greenfield).
 
 ## Dependencies
 
-- Servidor Linux con Docker y dominio/TLS alcanzable desde los endpoints
+- Windows Server 2022 o 2025 con despliegue nativo, sin Linux (decisión del 2026-12-09), y dominio/TLS alcanzable desde los endpoints; el stack docker compose en Linux queda como alternativa
 - Prerrequisitos del cliente (van en los requisitos de la guía de instalación): salida 443 a `agents.<dominio>` SIN inspección TLS (regla de bypass en su firewall) y DNS estable
 - E2: cuentas Apple Developer y Firebase (push); API key de Claude opcional
 - E2: acceso a la API de abuse.ch (Auth-Key gratuita); confirmación escrita de términos comerciales antes de habilitarlo en un tenant pago
@@ -112,7 +112,7 @@ No son tareas de código: bloquean el primer cliente pago.
 - [ ] E1: sombra en piloto <= 1 Critical falso por 100 hosts/semana al cerrar calibración
 - [ ] E1: agente con CPU promedio < 2% y RAM < 150 MB
 - [ ] E1: evento visible en web <= 10 s; test RLS: un tenant nunca ve datos de otro
-- [ ] E1: servidor levantado desde `.env.example` en Linux limpio en < 30 min
+- [ ] E1: servidor levantado con el instalador en un Windows Server limpio en < 30 min (en Linux, con `deploy/env.example` y compose, como alternativa)
 - [ ] E1: el agente rechaza el 100% de los sobres de prueba bien firmados que violan los guardrails (allowlist por ruta, canarios apagados, umbrales o topes fuera de rango)
 - [ ] E2: ninguna política que reduce protección se firma sin un segundo aprobador, y `auto_response_enabled` exige los cuatro ojos activos
 - [ ] E1: el CI corre `govulncheck`, `gosec`, `gitleaks` y `pnpm audit` desde el primer PR

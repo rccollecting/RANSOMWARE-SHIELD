@@ -1,8 +1,10 @@
 # Modelo de amenazas: Ransomware Shield (MVP)
 
-Fecha: 2026-12-08. Cambio: `mvp-detect-and-isolate`. Dueño: CISO. Método: STRIDE por componente.
+Fecha: 2026-12-08. Actualizado: 2026-12-09 (plano de control nativo en Windows Server, design §19). Cambio: `mvp-detect-and-isolate`. Dueño: CISO. Método: STRIDE por componente.
 
 **En una línea**: el producto es un objetivo de alto valor. Quien controle el plano de control puede firmar políticas y comandos para toda la flota, así que la defensa no puede vivir solo en el servidor: los límites que más importan están embebidos en el binario del agente.
+
+**Desde 2026-12-09**: el plano de control corre como servicios nativos en un Windows Server, sin contenedores. El aislamiento que daba compose (raíz de solo lectura, sin capacidades, redes internas) lo reemplazan cuentas virtuales por servicio, ACL por SID, firewall por servicio y el canal mTLS entre Caddy y la API. El host pasa a ser la frontera: un admin local del servidor equivale a CP-3 (ver HOST-1).
 
 ## Top 5 amenazas
 
@@ -42,15 +44,18 @@ flowchart LR
     BR["Navegador"]
     MOB["App Expo"]
   end
-  subgraph TB3["TB3 Servidor Linux (docker compose)"]
-    CAD["Caddy 443"]
-    API["api"]
+  subgraph TB3["TB3 Windows Server (servicios nativos, cuenta virtual por servicio)"]
+    CAD["Caddy 80/443 (único fuera de loopback)"]
+    API["api (127.0.0.1, solo mTLS de Caddy)"]
     ING["ingest"]
     WRK["worker"]
-    NATS["NATS JetStream"]
-    PG[("Postgres con RLS")]
-    SEC[["deploy/secrets: master key, CA emisora, claves de tenant"]]
+    NATS["NATS JetStream (loopback)"]
+    PG[("Postgres con RLS (loopback)")]
+    SEC[["C:\ProgramData\Shield\secrets: master key, CA emisora, claves de tenant (ACL por SID)"]]
+    BKT["Tarea de backup (SYSTEM): pg_dump y secretos cifrados con age"]
+    EVT["Event Log y registro de Seguridad"]
   end
+  SADM["Admin del servidor (RDP o WinRM desde redes de administración)"]
   subgraph TB4["TB4 Terceros"]
     PUSH["FCM / APNs"]
     ABU["abuse.ch"]
@@ -88,7 +93,11 @@ flowchart LR
   SIGN -- "MSI firmado" --> ADM
   ADM -- "instala o actualiza" --> AG
   ROOT -. "firma la CA emisora" .-> SEC
-  SEC -. "copia cifrada" .-> BKP
+  SEC --> BKT
+  PG --> BKT
+  BKT -. "copia cifrada" .-> BKP
+  API --> EVT
+  SADM -- "instala, actualiza, rota" --> SEC
   ENV -. "código break-glass" .-> AG
 ```
 
@@ -99,6 +108,8 @@ flowchart LR
 | TB3 a TB4 | push, feed, narrativa, emails | salida solamente; claves de API por archivo secreto; datos mínimos |
 | TB5 a TB1 | instaladores | firma OV/EV; distribución por el admin del cliente; sin auto-update remoto |
 | TB6 | raíz de confianza y recuperación | nunca en línea; se usa solo en el runbook |
+| Admin del servidor a TB3 | instalación, upgrade, rotación, diagnóstico | RDP y WinRM solo desde redes de administración (o ninguno), cuentas nominales, auditoría en el registro de Seguridad; ver HOST-1 y HOST-4 |
+| Dentro de TB3 (loopback) | tráfico entre Caddy, API, NATS y Postgres | loopback NO es frontera: mTLS de Caddy a la API, credenciales en NATS y Postgres, API de admin de Caddy apagada; ver HOST-6 |
 
 ## Leyenda
 
@@ -146,17 +157,32 @@ flowchart LR
 | CP-3 | T | RCE en el servidor: roba la clave del tenant y firma lo que quiera | Guardrails del agente; secretos por archivo; consola restringible por red; runbook de compromiso | D§18.2, D§18.4, D§18.5, D§18.9 | Alto (Top 1 y 2) |
 | CP-4 | T, R | Borrado o edición de la auditoría | Append-only, cadena de hash, `REVOKE` y trigger; auditoría local en cada agente | D§5.3; incident-management/Auditoría inmutable | Medio: `shield_owner` o un RCE pueden reescribir (mitiga C5, E2) |
 | CP-5 | I | Fuga entre tenants (bug de RLS, conexión reciclada) | RLS forzada, `set_config` local a la transacción, test RLS en CI | D§5.3; tenant-management/Aislamiento de datos por RLS | Bajo |
-| CP-6 | I | Robo de `SHIELD_MASTER_KEY` o de `deploy/secrets/` | Docker secrets o archivo `0400`, nunca en `.env`; backup cifrado fuera del servidor; rotación documentada; CA raíz offline | D§18.5; product-security/Secretos del plano de control | Medio |
+| CP-6 | I | Robo de `SHIELD_MASTER_KEY` o del directorio de secretos | Archivos con ACL por SID y sin herencia (Windows) o `0400` (alternativa Linux), nunca en variables ni en archivos de configuración; `shieldd` no arranca con una ACL amplia; BitLocker; backup cifrado con `age` fuera del servidor; rotación documentada; CA raíz offline. DPAPI de máquina descartado (D§19.4) | D§18.5, D§19.4; product-security/Secretos del plano de control; control-plane-deployment/Secretos del host con ACL restrictivas | Medio: un admin local o SYSTEM los lee igual (HOST-1) |
 | CP-7 | D | Bloqueo de cuentas usado para dejar a los owners sin acceso en pleno ataque | Bloqueo temporal de 15 min, desbloqueo por otro owner | D§18.4; tenant-management/Autenticación de usuarios | Bajo |
 | CP-8 | E | `platform_admin` comprometido (alta de tenants, kill switch global) | TOTP, auditoría de cada uso, aviso fuera de banda a todos los owners | D§7, D§18.3 | Medio |
-| CP-9 | E | Postgres o NATS expuestos | Postgres solo en red interna; NATS detrás de Caddy con mTLS; consola restringible por red | D§2, D§18.4; product-security/Superficie de administración restringible | Bajo |
+| CP-9 | E | Postgres o NATS expuestos | Ambos escuchan solo en loopback (`pg_hba` loopback con `scram-sha-256`); bloqueo explícito en el firewall de Windows aunque cambie la config; el chequeo del despliegue prueba por la IP no loopback; NATS detrás de Caddy con mTLS; consola restringible por red | D§2, D§18.4, D§19.2; control-plane-deployment/PostgreSQL y NATS no alcanzables desde la red | Bajo |
+
+### Host del plano de control (Windows Server)
+
+| ID | STRIDE | Amenaza | Mitigación | Dónde vive | Residual |
+|---|---|---|---|---|---|
+| HOST-1 | E | Compromiso de un admin local o de una cuenta de dominio con admin en el servidor: lee todos los secretos (la ACL no frena a Administrators), firma lo que quiera, apaga la auditoría | Servidor dedicado; pocos admins con cuentas nominales; RDP y WinRM solo desde redes de administración o VPN, con NLA; contraseña de admin local única (LAPS si está unido a un dominio); auditoría de inicios de sesión y de cambios de política; copia externa de la auditoría (C5) | D§19.7; control-plane-deployment/Endurecimiento del host | Alto: equivale a CP-3 (Top 1 y 2); lo frenan los guardrails del agente |
+| HOST-2 | E | RCE en un servicio (por ejemplo `shield-api`) que escala a SYSTEM con `SeImpersonatePrivilege` (ataques tipo "potato") o abusa de su cuenta | Cuenta virtual por servicio; `sc.exe privs` sin `SeImpersonatePrivilege`; cada cuenta lee solo sus secretos (`shield-ingest` no lee la master key); salida bloqueada por firewall para api, ingest, nats y postgres; Defender activo | D§19.2, D§19.4 | Medio: `shield-api` tiene la master key y la CA emisora |
+| HOST-3 | T, I | Deriva de ACL de secretos: una herramienta o un admin reactiva la herencia o da lectura a `Users` o `Everyone` | `shieldd` no arranca en producción con su archivo mal protegido; el chequeo del despliegue compara todos los archivos contra `secrets-acl.json`; SACL en `secrets` con eventos de acceso y de cambio de permisos | D§19.3, D§19.4; control-plane-deployment/Secretos del host con ACL restrictivas | Bajo |
+| HOST-4 | S, E | RDP o WinRM expuestos a Internet: fuerza bruta, credenciales filtradas o vulnerabilidad del servicio | El instalador nunca los habilita; con `-AdminCidrs` restringe las reglas existentes; el chequeo informa cualquier regla de entrada extra; política de bloqueo de cuentas; parches al día | D§19.7; control-plane-deployment/Endurecimiento del host | Medio: depende de que el operador acote o apague RDP |
+| HOST-5 | T | Binario reemplazado en disco (`shieldd.exe`, `caddy.exe`, `nats-server.exe`) | `Program Files` solo escribible por admins; SHA-256 contra `versions.json` al instalar y actualizar; el chequeo re-verifica hashes; Defender; auditoría de alta de servicios | D§19.7 | Bajo, salvo con HOST-1 |
+| HOST-6 | S, E | Loopback compartido: un proceso local falsifica `X-Client-Cert-Sha256` o `X-Forwarded-For` contra la API, reconfigura Caddy por su API de admin o habla con NATS o Postgres | mTLS de Caddy a la API (la API rechaza todo lo demás); API de admin de Caddy apagada; NATS con JWT/nkey y Postgres con `scram-sha-256`; monitoreo de NATS solo en loopback | D§19.5; product-security/Canal autenticado entre el proxy y la API | Bajo |
+| HOST-7 | D | Defender interfiere con PostgreSQL o NATS (rendimiento, bloqueo de archivos) y la tentación es excluir carpetas | Regla de producto: sin exclusiones; el chequeo marca no sano cualquier exclusión sobre rutas o binarios del producto; dimensionar el servidor para < 100 hosts | D§19.7 | Bajo |
+| HOST-8 | R | Cambios en el host sin rastro (servicios, firewall, ACL de secretos, política de auditoría) | `auditpol` por GUID: alta de servicios, cambios de firewall y de la política, accesos y cambios de permisos en `secrets`; reenviar el registro de Seguridad a un colector externo (recomendado) | D§19.7; control-plane-deployment/Endurecimiento del host | Medio: un admin puede borrar el registro local (HOST-1) |
+| HOST-9 | I | Backups legibles: dump o secretos en claro en disco o en la copia offsite | Tubería binaria `pg_dump` a `age` sin archivo intermedio; secretos por `tar.exe` a `age`; clave privada fuera del servidor; rol `shield_backup` con contraseña solo para SYSTEM | D§19.8; control-plane-deployment/Persistencia y backup | Bajo |
+| HOST-10 | D | Reinicios por Windows Update o caída de un servicio dejan el servidor fuera de línea | Ventana de mantenimiento documentada; inicio automático y recuperación del SCM; los agentes encolan (outbox) y nunca dependen del servidor para detectar | D§19.2, D§19.7 | Bajo |
 
 ### Web
 
 | ID | STRIDE | Amenaza | Mitigación | Dónde vive | Residual |
 |---|---|---|---|---|---|
 | WEB-1 | S | Phishing de contraseña y TOTP en tiempo real | TOTP, cuatro ojos, aviso fuera de banda | D§7, D§18.1, D§18.3 | Medio (C4: passkeys antes de vender) |
-| WEB-2 | T | XSS con datos que controla el atacante (nombres de proceso, rutas, narrativa) | React escapa por defecto; narrativa como texto escapado; nada de HTML crudo con datos de agentes | D§7, D§8 | Bajo |
+| WEB-2 | T | XSS con datos que controla el atacante (nombres de proceso, rutas, narrativa) | React escapa por defecto; narrativa como texto escapado; nada de HTML crudo con datos de agentes; CSP por página con hashes de build y `strict-dynamic`, sin `unsafe-inline` ni `unsafe-eval`; el build falla ante manejadores inline | D§7, D§8, D§19.6; product-security/Consola con CSP estricta sin runtime de servidor | Bajo |
 | WEB-3 | T | CSRF | SameSite=Strict + token CSRF en mutaciones | D§7 | Bajo |
 | WEB-4 | E | IDOR o escalada de rol | La API Go decide permisos; Next.js nunca toca Postgres; RLS | D§5.3, D§7 | Bajo |
 
@@ -207,6 +233,7 @@ flowchart LR
 - **Servidor comprometido dentro de los límites** (Top 1 y 2): los guardrails frenan lo grosero (allowlist por ruta, umbrales absurdos, canarios apagados), no un hash exacto, un kill switch ni un `isolate`. Respuesta: runbook `docs/runbooks/platform-compromise.md` y re-enrolamiento.
 - **SYSTEM en el endpoint** (Top 4): sin PPL/ELAM, un atacante con SYSTEM puede apagar el agente. Se detecta por heartbeat perdido, no se impide.
 - **Aviso fuera de banda**: detecta una sesión secuestrada, no un servidor comprometido (que puede suprimir el email).
+- **Admin local del servidor Windows** (HOST-1): sin el aislamiento de contenedores, quien tenga admin en el host tiene la plataforma. Se reduce la superficie (servidor dedicado, RDP acotado, cuentas nominales, auditoría) y se responde con el runbook de compromiso; no se impide.
 
 ## Decisiones del CISO (2026-12-08)
 
@@ -225,6 +252,19 @@ Adiciones del equipo de seguridad confirmadas como decisiones del CISO:
 - Cambiar el email de un owner avisa también a la dirección anterior.
 - Los límites numéricos (High 60 a 85, Critical 85 a 98, topes, decaimiento) son valores INICIALES: se calibran en modo sombra antes de E2.
 - Un tenant necesita dos aprobadores elegibles para reducir protección. El segundo puede ser el dueño del negocio o un operador del proveedor dado de alta como approver del tenant (no hay atajo por `platform_admin`).
+
+## Decisiones del arquitecto y del CISO (2026-12-09, despliegue en Windows)
+
+| Tema | Decisión | Por qué |
+|---|---|---|
+| Plataforma del servidor | Servicios nativos de Windows Server 2022/2025, cuenta virtual por servicio; compose en Linux queda como alternativa | Requisito del product owner; los contenedores Windows no corren las imágenes Linux y WSL2 es Linux (D§19.1) |
+| Secretos en reposo | ACL por SID sin herencia + BitLocker; sin DPAPI | DPAPI de máquina no frena a nadie que la ACL no frene ya, ata el backup al hardware y complica la rotación de la master key (D§19.4) |
+| Loopback | No es frontera: mTLS de Caddy a la API, API de admin de Caddy apagada | Cualquier proceso local llega a 127.0.0.1 (HOST-6) |
+| Privilegios de servicio | Sin `SeImpersonatePrivilege` | Corta la escalada clásica de una cuenta de servicio a SYSTEM (HOST-2) |
+| Consola | Export estático con CSP por hashes y `strict-dynamic`; sin Node en el servidor | Menos superficie y la CSP sigue estricta (D§19.6) |
+| Defender | Siempre activo, sin exclusiones | Regla de producto (HOST-7) |
+| RDP y WinRM | Nunca abiertos a Internet. RDP solo desde la IP o la red de administración del operador (o por VPN), con NLA y cuentas nominales; WinRM apagado salvo que se necesite. El instalador exige `-AdminCidrs` para acotar las reglas que existan y no abre ninguna | Un admin local es dueño de la plataforma (HOST-1, HOST-4); acotar el acceso es la mitigación que más reduce el riesgo residual |
+| Backups del compose en Linux | En E1 solo `pg_dump` manual documentado; automatizarlo cuando un cliente use esa alternativa | La referencia es Windows (1.34c); no se invierte en la alternativa sin un cliente que la use |
 
 ## Cuándo actualizar este documento
 

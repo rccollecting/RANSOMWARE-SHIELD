@@ -2,7 +2,7 @@ schema: spec-driven
 
 context: |
   Product: multi-tenant SOC that detects ransomware behavior on endpoints and network; auto-isolates an infected device when its per-host risk score reaches Critical; sends immediate incident reports; web + mobile dashboards.
-  Deployment: control plane on a separate Linux server (likely Docker); developed on Windows; private GitHub repo.
+  Deployment: control plane runs natively on Windows Server (Windows services: shieldd, PostgreSQL, NATS, Caddy; static web console; PowerShell installer); a Linux docker compose stack is an optional alternative; developed on Windows; private GitHub repo.
   Tech stack: Go 1.27 (agent, server, contracts) via go.work; pnpm 12 workspace (Next.js web, Expo mobile); NATS JetStream; Postgres with RLS.
   Architecture: monorepo, hexagonal (ports and adapters); agent domain is pure Go testable on Linux; see design.md.
   Testing: go test per module (+ -tags=integration for Windows/Docker); pnpm test for web/mobile.

@@ -1,7 +1,8 @@
 # Design: MVP detectar y aislar (`mvp-detect-and-isolate`)
 
 Fecha: 2026-12-08. Entradas: `proposal.md`, `exploration.md`, `openspec/config.yaml` y decisiones del CISO del mismo día (§18).
-Leyenda: [V] verificado hoy en fuente web (ver §16). [NV] sin verificar: confirmar antes o durante la implementación.
+Actualización 2026-12-09: el product owner pide que todo el portal corra en Windows ("no quiero nada en Linux"). El despliegue de referencia pasa a ser nativo en Windows Server (§19); el `docker compose` sobre Linux queda como alternativa.
+Leyenda: [V] verificado hoy en fuente web (ver §16) o, en §19, en el código fuente local. [NV] sin verificar: confirmar antes o durante la implementación.
 
 ## 0. La respuesta primero
 
@@ -12,7 +13,7 @@ Leyenda: [V] verificado hoy en fuente web (ver §16). [NV] sin verificar: confir
 | Score | `p = severidad × confianza × decaimiento`, noisy-OR con tope por tipo de señal: una sola señal ruidosa no llega a Critical, el canario sí |
 | Aislamiento | WFP con `github.com/tailscale/wf`: proveedor y sublayer propios, filtros persistentes + boot-time. Etapa 1 corta SMB saliente, etapa 2 aísla todo. Permit al servidor por app-id + IP:443 |
 | Canal del agente | `wss://agents.<dominio>` por 443, mTLS terminado en Caddy, NATS con una cuenta por tenant (JWT + nkey) |
-| Plano de control | Un binario Go (`shieldd api / ingest / worker`), NATS JetStream, Postgres con RLS forzada, Caddy. Todo en `docker compose` sobre un Linux |
+| Plano de control | Un binario Go (`shieldd api / ingest / worker`), NATS JetStream, Postgres con RLS forzada, Caddy. Referencia: servicios nativos de Windows Server 2022/2025, sin Linux, WSL2 ni contenedores (§19). Alternativa: `docker compose` sobre Linux |
 | Confianza | Todo lo que manda el servidor (política, comandos, kill switch, bundle de intel) va firmado con Ed25519. El agente lo verifica, también al leerlo de su caché |
 | Humano en el circuito | Aprobación móvil con challenge de un solo uso, firmado con clave P-256 atada a biometría. El timeout escala, nunca aísla |
 | Reporte | Plantilla inmediata. Narrativa Claude asíncrona, opt-in, sin herramientas, salida JSON con esquema, modelo configurable (default `claude-opus-5-5`) |
@@ -29,7 +30,7 @@ Edge-first, como pide el proposal: el agente detecta, puntúa y decide con la ú
 ## 2. Topología de despliegue
 
 ```
- Sitio del cliente                         Internet         Servidor Linux (docker compose)
+ Sitio del cliente                         Internet         Windows Server (servicios nativos, §19)
  +---------------------------+                              +---------------------------------------+
  | Windows 10/11, Server 2016+|  443 wss + mTLS             | caddy :443 / :80 (ACME)               |
  |  ShieldAgent (SYSTEM)     |----------------------------->|  agents.<dom>: cert de cliente oblig. |
@@ -39,8 +40,8 @@ Edge-first, como pide el proposal: el agente detecta, puntúa y decide con la ú
  Navegador / App Expo ------ 443 https (app.<dom>) -------->|     /api/* -> api   /* -> web         |
                                                             | api | ingest | worker  (shieldd)      |
  FCM / APNs <------------- worker (push) -------------------| nats (JetStream, cuenta por tenant)   |
- abuse.ch, Anthropic API <- worker (salida, opcional) ------| postgres (solo red interna)           |
-                                                            | pg-backup (pg_dump diario)            |
+ abuse.ch, Anthropic API <- worker (salida, opcional) ------| postgres (solo loopback)              |
+                                                            | backup (tarea programada, age)        |
                                                             +---------------------------------------+
 ```
 
@@ -54,9 +55,9 @@ Edge-first, como pide el proposal: el agente detecta, puntúa y decide con la ú
 
 **Cómo encuentra el agente al servidor**: configuración explícita, sin auto-discovery. El instalador recibe `SERVER_URL` (y `SERVER_CA_PIN` opcional si en el piloto el TLS es autofirmado). El enrolamiento devuelve `agents_url` y `server_ips`. En cada heartbeat el agente refresca `server_ips` (unión de lo que informa el servidor vía `SHIELD_PUBLIC_IPS` y su propia resolución DNS) y lo guarda: el permit WFP usa esa lista porque, aislado, no hay DNS. Requisito: IP pública estable para `agents.<dom>` y sin CDN delante.
 
-**Desarrollo en Windows, despliegue en Linux**: el agente compila con `GOOS=windows` sin CGO desde cualquier SO. El servidor corre local con Docker Desktop usando `deploy/docker-compose.yml` + `deploy/docker-compose.dev.yml` (el nombre no es `override` porque `.gitignore` ya ignora `docker-compose.override.yml`).
+**Desarrollo y despliegue**: el agente compila con `GOOS=windows` sin CGO desde cualquier SO. En producción el plano de control corre como servicios nativos de Windows Server (§19); en el diagrama, `web` son archivos estáticos que sirve Caddy y `api`, `ingest` y `worker` escuchan solo en loopback. El `docker compose` (`deploy/docker-compose.yml` + `deploy/docker-compose.dev.yml`; el nombre no es `override` porque `.gitignore` ya ignora `docker-compose.override.yml`) queda para desarrollo, CI (integración, E2E) y como despliegue alternativo en Linux.
 
-### Variables de `deploy/.env.example`
+### Variables de `deploy/.env.example` (alternativa Linux; en Windows las mismas variables viven en los archivos `.env` de servicio de §19.3)
 
 | Variable | Uso |
 |---|---|
@@ -74,7 +75,7 @@ Edge-first, como pide el proposal: el agente detecta, puntúa y decide con la ú
 | `LLM_ENABLED=false`, `ANTHROPIC_API_KEY_FILE`, `CLAUDE_MODEL=claude-opus-5-5` | narrativa (E2) |
 | `BACKUP_CRON`, `BACKUP_RETENTION_DAYS=14`, `BACKUP_OFFSITE_URL` (opcional) | backup |
 
-**Backup**: `pg-backup` corre `pg_dump -Fc` diario a un volumen, retención 14 días, copia offsite opcional. RPO de 24 h en el MVP. Igual de crítico: respaldar `deploy/secrets/` (CA, claves de firma, operador NATS) cifrado y fuera del servidor (§18.5). Si se pierden, hay que re-enrolar todos los agentes. Restore en `docs/runbooks/restore.md`.
+**Backup**: en Windows, tarea programada con `pg_dump -Fc` diario cifrado con `age`, retención 14 días, copia offsite opcional (§19.8). RPO de 24 h en el MVP. Igual de crítico: respaldar `deploy/secrets/` (CA, claves de firma, operador NATS) cifrado y fuera del servidor (§18.5). Si se pierden, hay que re-enrolar todos los agentes. Restore en `docs/runbooks/restore.md`.
 
 **Requisitos de red del cliente** (van en `docs/install.md`): salida 443 a `agents.<dom>` SIN inspección TLS (regla de bypass en el firewall del cliente, porque la inspección rompe mTLS), salida 443 a `app.<dom>` para enrolar, y DNS estable.
 
@@ -92,7 +93,7 @@ agent/                      módulo Go (Windows)
     natsx/  store/ (bbolt)  fake/ (dobles en memoria)
   packaging/msi/            instalador (no "build/": está en .gitignore)
   testdata/traces/          trazas JSONL para replay (no "samples/": está en .gitignore)
-server/                     módulo Go (Linux)
+server/                     módulo Go (Windows Server; también Linux)
   cmd/shieldd/              api | ingest | worker | migrate | pki
   internal/{domain,app,ports,adapters}/   adapters: postgres, natsx, pki, push, claude, abusech
   migrations/               SQL (goose) con RLS
@@ -102,7 +103,8 @@ web/                        Next.js (App Router, TS)
 mobile/                     Expo (dev build, TS)
 tools/ransim/               simulador de cifrado para laboratorio: módulo Go propio, tag ransimlab (§18.8)
 lab/                        escenarios PowerShell en Hyper-V
-deploy/                     compose, .env.example, caddy/, nats/, backup/
+deploy/windows/             referencia: instalador PowerShell, versions.json, Caddyfile, nats.conf, backup, tests Pester (§19)
+deploy/                     alternativa Linux: compose, .env.example, caddy/, nats/
 docs/                       instalación y runbooks en español
 go.work                     une agent, server, contracts/gen/go
 pnpm-workspace.yaml         web, mobile, contracts/gen/ts
@@ -525,13 +527,17 @@ sequenceDiagram
 | 08 | Un OpenAPI 3.0.3 como fuente única de tipos (REST + eventos en JSON) | Protobuf/gRPC; JSON Schema suelto | Un generador por lenguaje; web y mobile ya usan REST; JSON alcanza para el volumen del MVP |
 | 09 | Push directo FCM/APNs con tokens nativos | Servicio push de Expo | El exploration pide no depender de un relay para algo crítico; Expo lo soporta [V]. Costo: manejar credenciales de Apple y Firebase |
 | 10 | Reporte por plantilla primero; LLM asíncrono y opcional | LLM síncrono | Regla del proyecto: sin LLM en el camino caliente; reporte ≤ 60 s garantizado |
-| 11 | Un binario `shieldd` con subcomandos, una imagen | Microservicios separados | Menos piezas en un solo servidor; se separan si hace falta |
+| 11 | Un binario `shieldd` con subcomandos (tres servicios de Windows o una imagen en la alternativa Linux) | Microservicios separados | Menos piezas en un solo servidor; se separan si hace falta |
 | 12 | Caddy como proxy TLS | nginx, Traefik | ACME automático y client auth por host (SNI) con config corta [NV licencia Apache-2.0] |
 | 13 | Estado local del agente en bbolt | Archivos JSON; SQLite | Transacciones para outbox y estado de aislamiento, puro Go [NV licencia MIT] |
 | 14 | Comandos por pull (nudge + heartbeat), no stream durable por agente | Consumidor JetStream por agente | Postgres es la verdad; un agente offline nunca pierde un `release`; menos config de NATS |
 | 15 | Cuatro ojos en el servidor + guardrails embebidos en el agente (`contracts/policyguard`) | Solo cuatro ojos; firma multi-parte verificada en el agente | El servidor tiene la clave del tenant: si cae, solo lo que vive en el binario del agente sigue en pie. La firma multi-parte es más fuerte pero exige PKI de usuarios: queda como candidato |
 | 16 | Sin actualización remota del agente en el MVP | Auto-update firmado desde el servidor | Un canal de actualización es ejecución como SYSTEM en toda la flota para quien controle el servidor |
-| 17 | Secretos por archivo (Docker secrets, variables `*_FILE`) | Valores en `.env` | `.env` se copia, se comparte y aparece en `docker inspect`; un archivo `0400` no |
+| 17 | Secretos por archivo (variables `*_FILE`): ACL por SID en Windows, Docker secrets en la alternativa Linux | Valores en `.env` o en el entorno del servicio | El entorno se copia, se comparte y se ve en el registro del servicio o en `docker inspect`; un archivo con ACL mínima no |
+| 18 | Plano de control nativo en Windows Server: servicios del SCM con cuenta virtual por proceso (§19.1) | Contenedores Windows; WSL2 o Linux en Hyper-V; Docker Desktop | Requisito del product owner: nada de Linux. Los contenedores Windows no corren nuestras imágenes Linux y aíslan poco con aislamiento de proceso; WSL2 es Linux. Costo: más endurecimiento del host y más operación |
+| 19 | Consola como export estático de Next.js servido por Caddy, CSP por hashes en build + `strict-dynamic` (§19.6) | Node.js como servicio con nonce por request | Sin runtime de Node en el servidor; la CSP sigue sin `unsafe-inline` ni `unsafe-eval`. Costo: sin rutas dinámicas con ID en el path y un paso de build propio |
+| 20 | Caddy a la API por mTLS en loopback (§19.5) | Confiar en `127.0.0.1` como en la red interna de compose | En Windows cualquier proceso local llega a loopback; sin esto podría falsificar `X-Client-Cert-Sha256` y `X-Forwarded-For` |
+| 21 | Secretos en reposo: ACL + BitLocker, sin DPAPI (§19.4) | DPAPI de máquina sobre cada archivo | DPAPI de máquina lo descifra cualquier proceso local que pueda leer el archivo (lo que ya frena la ACL), ata el backup a ese hardware y suma un segundo formato a la rotación de 1.13b |
 
 ## 12. Interfaces y contratos
 
@@ -572,7 +578,11 @@ func Decide(a Assessment, p Policy, h HostProfile, ks KillSwitch) []Action
 | `web/`, `mobile/` | Create | Next.js y Expo |
 | `contracts/policyguard/` | Create | límites seguros y clasificación de reducciones, compartido por agente y servidor (§18.2) |
 | `tools/ransim/` (con su `go.mod`), `lab/` | Create | simulador y escenarios de laboratorio (§18.8) |
-| `deploy/{docker-compose.yml,docker-compose.dev.yml,.env.example}`, `deploy/{caddy,nats,backup}/` | Create | despliegue; secretos por `*_FILE`; restricción opcional de la consola en Caddy |
+| `deploy/{docker-compose.yml,docker-compose.dev.yml,.env.example}`, `deploy/{caddy,nats}/` | Create | despliegue alternativo Linux; secretos por `*_FILE`; restricción opcional de la consola en Caddy |
+| `deploy/windows/` (`Install-Shield.ps1`, `Shield.Install.psm1`, `versions.json`, `secrets-acl.json`, `caddy/Caddyfile`, `nats/nats.conf`, `backup/Backup-Shield.ps1`, `Test-ShieldDeployment.ps1`, `tests/*.Tests.ps1`) | Create | despliegue de referencia en Windows Server (§19) |
+| `server/cmd/shieldd/service_windows.go`, `server/internal/app/{perms_windows.go,eventlog_windows.go,envfile.go,defaults_windows.go}` | Create/Modify | modo servicio, Event Log, `--env-file`, chequeo de ACL (hoy `perms_windows.go` es un no-op), rutas por defecto |
+| `web/next.config.ts`, `web/scripts/csp-from-export.mjs`, `web/src/proxy.ts` | Modify/Create/Delete | `output: 'export'`, CSP por hashes en build; el proxy con nonce se borra (§19.6) |
+| `.github/workflows/windows-deploy.yml` | Create | Pester, PSScriptAnalyzer, modo validación y humo de instalación completa en `windows-latest` |
 | `docs/install.md`, `docs/runbooks/{pilot,rollback,break-glass,restore}.md` | Create | guías en español; `install.md` incluye los requisitos de red del cliente (§2) |
 | `docs/runbooks/{platform-compromise,secrets}.md` | Create | compromiso de plataforma; rotación y backup cifrado de secretos (§18.5, §18.9) |
 | `docs/security/threat-model.md`, `SECURITY.md` | Create | modelo de amenazas STRIDE y política de divulgación |
@@ -590,6 +600,8 @@ Nota del repo: `.gitignore` ignora `*.crt`, `*.key` y `*.pem`, así que los cert
 | `agent` dominio y app | Table-driven: score, decaimiento, topes, histéresis; `Decide` para cada combinación nivel × protegido × modo × kill switch; firmas y anti-replay. Replay de `testdata/traces/*.jsonl`: benignas (backup, Windows Update, compilación, extracción 7-Zip, sync de OneDrive) y maliciosas (ransim) | n/a | tasa de FP del replay como gate de CI |
 | `agent` adaptadores Windows | pipeline con `adapters/fake` | Tag `integration` en runner Windows con admin: sesión ETW real, canario real, WFP con sesión DINÁMICA y GUID de proveedor de test (si el test muere, los filtros desaparecen solos) | VM Hyper-V con checkpoint: persistencia tras reinicio y kill del agente, corte de SMB abierto, canal vivo, break-glass, CPU y RAM |
 | `server` dominio y app | máquina de estados de incidentes, aprobaciones (nonce, TTL, rol), sobres firmados, versionado de política | testcontainers-go: Postgres real (migraciones + test RLS que recorre el catálogo y prueba lecturas y escrituras cruzadas) y NATS real (permisos por subject, dedupe) | escenario completo sobre compose |
+| `server` en Windows | ACL de secretos (SDDL en memoria), handler del SCM con SCM falso, `--env-file`, Event Log | servicio real con cuenta virtual y recuperación (tag `integration`, `windows-latest`, admin) | humo de instalación completa en `windows-latest` (§19.9) |
+| `deploy/windows` | Pester 5 con mocks: hashes, idempotencia, modo validación, ACL por SID | `-ValidateOnly` en CI | instalación, kill y reinicio, backup y restore, desinstalación en `windows-latest` |
 | `contracts` | n/a | CI regenera y compara | n/a |
 | `web` | Vitest + Testing Library | contra mock generado del OpenAPI | Playwright contra compose dev |
 | `mobile` | Jest (`jest-expo`): challenge, payload canónico, firma con clave fake | n/a | manual en dispositivo real (la biometría requiere hardware real [V]) |
@@ -622,7 +634,7 @@ Comandos (para habilitar strict TDD después en `openspec/config.yaml`):
 | ≤ 1 Critical falso por 100 hosts/semana | `decisions` en sombra del piloto + replay benigno |
 | CPU < 2 %, RAM < 150 MB | `typeperf` en VM durante uso normal y durante ransim |
 | Evento en web ≤ 10 s; RLS | Playwright con reloj del evento; test RLS de integración |
-| Servidor en < 30 min | ensayo cronometrado en un Linux limpio siguiendo `docs/install.md` |
+| Servidor en < 30 min | ensayo cronometrado en un Windows Server 2022 o 2025 limpio siguiendo `docs/install.md` con el instalador |
 | Aislamiento ≤ 5 s p95, sobrevive reinicio y kill (E2) | escenario de laboratorio con checkpoint |
 | Reporte ≤ 60 s sin LLM | test de integración del worker con `LLM_ENABLED=false` |
 | Hash del feed en ≤ 24 h | test con bundle de prueba firmado y cron acelerado |
@@ -632,9 +644,11 @@ Comandos (para habilitar strict TDD después en `openspec/config.yaml`):
 - **Flags**: `tenants.mode=shadow` (default), `auto_response_enabled=false`, `FEED_ENABLED=false`, `LLM_ENABLED=false`. En E1 el servidor rechaza activar la auto-respuesta.
 - **Pasaje a enforce (E2)**: por tenant, después de 2 a 4 semanas en sombra y con el criterio de FP cumplido. Primero hosts no críticos.
 - **Costuras para PRs de ≤ 400 líneas** (orden sugerido; `sdd-tasks` lo afina): contratos + generación; esqueleto de `shieldd` + migraciones base; RLS + su test; PKI + enrolamiento; emisor de JWT NATS; esqueleto del servicio agente + bbolt; score puro; `Decide` puro; wrapper ETW; cada sensor por separado; outbox + canal; vistas web de a una; WFP etapa 1; WFP etapa 2 + reconciliación; break-glass; kill switch; mobile; feed; reporte; narrativa. Cada PR trae sus tests y se revierte solo.
-- **Rollback**: el del proposal. Además: desinstalar el agente borra los filtros del proveedor propio y `docker compose down` + restore de Postgres vuelve el servidor atrás.
+- **Rollback**: el del proposal. Además: desinstalar el agente borra los filtros del proveedor propio. En el servidor Windows, el upgrade guarda los binarios anteriores y corre un backup antes de migrar: volver atrás = binarios previos + restore de ese backup (§19.7). En la alternativa Linux, `docker compose down` + restore.
 
 ## 16. Ítems verificados / sin verificar
+
+Los ítems del despliegue en Windows (SCM, NATS, Caddy, PostgreSQL, CSP del export estático) están en §19.10.
 
 Verificados hoy [V]:
 
@@ -788,11 +802,11 @@ sequenceDiagram
 
 ### 18.5 Secretos
 
-- Los valores secretos van solo por archivo: secrets de compose montados desde `deploy/secrets/` en `/run/secrets`, permisos `0400`, leídos con variables `*_FILE`. `.env` lleva solo configuración no secreta.
+- Los valores secretos van solo por archivo, leídos con variables `*_FILE`. En Windows (referencia): `C:\ProgramData\Shield\secrets` con ACL por SID y sin herencia (§19.4). En la alternativa Linux: secrets de compose montados desde `deploy/secrets/` en `/run/secrets`, permisos `0400`. Los archivos de configuración (`.env`) llevan solo configuración no secreta.
 - Con `SHIELD_ENV=production`, `shieldd` no arranca si encuentra `SHIELD_MASTER_KEY` como variable de entorno o un archivo secreto legible por otros, y nombra cuál.
 - CA raíz fuera de línea (§5.4): `shieldd pki init` la exporta a un medio externo y la borra del servidor; el chequeo de salud advierte si la encuentra.
 - Rotación documentada en `docs/runbooks/secrets.md`: master key (`shieldd secrets rotate-master` re-cifra todo; cada valor cifrado guarda la versión de la clave), contraseñas de base, claves de API y SMTP.
-- Backup de `deploy/secrets/` cifrado (por ejemplo con `age`, con la clave privada fuera de línea) y fuera del servidor.
+- Backup del directorio de secretos cifrado con `age` (clave privada fuera de línea) y fuera del servidor (§19.8).
 
 ### 18.6 Actualización del agente
 
@@ -834,4 +848,142 @@ Desde el primer PR. Herramientas CLI gratuitas porque CodeQL, secret scanning y 
   4. Raíz comprometida: re-enrolar toda la flota.
   5. Hosts aislados por el atacante: break-glass con el sobre de recuperación offline.
   6. Reconstruir desde un backup limpio, rotar secretos (§18.5) y revisar la auditoría local de los agentes.
-- **Gates antes de vender** (no son código, ver `proposal.md`): pentest de terceros, revisión legal (Ley 25.326, DPA, posible inscripción ante la AAIP), certificado OV/EV, passkeys (WebAuthn) para owner y approver (C4), copia externa de la auditoría habilitada (C5) y, si se habilita el feed para clientes pagos, confirmación escrita de abuse.ch/Spamhaus.
+- **Gates antes de vender** (no son código, ver `proposal.md`): pentest de terceros, revisión legal (Ley 25.326, DPA, posible inscripción ante la AAIP), certificado OV/EV, passkeys (WebAuthn) para owner y approver (C4), copia externa de la auditoría habilitada (C5) y, si se habilita el feed para clientes pagos, confirmación escrita de abuse.ch/Spamhaus. Desde 2026-12-09 también: instalador PowerShell del servidor firmado con el certificado de código (§19.7).
+
+## 19. Despliegue nativo en Windows Server
+
+Requisito del product owner (2026-12-09): "Todo el portal va a correr en Windows, no quiero nada en Linux." Acá se formalizan las decisiones del arquitecto y del CISO. Specs: `control-plane-deployment` (completa); `product-security` "Secretos del plano de control", "Canal autenticado entre el proxy y la API", "Consola con CSP estricta sin runtime de servidor". Slices: 1.34u a 1.34z, 1.34b y 1.34c. Dominios siempre por configuración (`SHIELD_APP_DOMAIN`, `SHIELD_AGENTS_DOMAIN`); en el repo solo `example.com`.
+
+### 19.1 ADR: servicios nativos en vez de contenedores o WSL2
+
+| Opción | Tradeoff | Decisión |
+|---|---|---|
+| Servicios nativos del SCM, una cuenta virtual por proceso | Sin Linux; `shieldd`, NATS y Caddy ya son Go multiplataforma. Se pierde el aislamiento de compose (raíz de solo lectura, `cap_drop`, redes internas): lo reemplaza el endurecimiento del host (§19.2, §19.4, §19.7). Más trabajo de instalador y de operación | **Elegida** |
+| Contenedores Windows | No corren nuestras imágenes Linux (habría que rehacerlas sobre Server Core); con aislamiento de proceso comparten kernel y aportan poco; con aislamiento Hyper-V suman otra capa a operar | Descartada |
+| WSL2 o VM Linux en Hyper-V | Es Linux: contradice el requisito | Descartada |
+| Node.js como servicio para la consola | Runtime extra, otra cuenta y su parcheo; solo lo justifica el nonce por request | Descartada; plan C de §19.6 |
+
+Consecuencia: el host ES la frontera. Un admin local del servidor equivale a un compromiso de plataforma (threat-model HOST-1 y CP-3).
+
+### 19.2 Topología, puertos y cuentas
+
+```
+Internet --80/443--> shield-caddy (único proceso en 0.0.0.0; admin API apagada)
+   agents.<dom> mTLS (CA de agentes):  /nats  --> shield-nats ws 127.0.0.1:8443
+                                       /v1/*  --+
+   app.<dom> TLS:                      /api/v1/* +--> mTLS loopback --> shield-api 127.0.0.1:8080
+                                       /*  archivos de C:\Program Files\Shield\web (CSP por página)
+ shield-api | shield-ingest | shield-worker --> 127.0.0.1:5432 shield-postgres
+ shield-ingest | shield-worker --> 127.0.0.1:4222 shield-nats
+ tarea Shield-Backup (SYSTEM): pg_dump | age --> C:\ProgramData\Shield\backup (+ offsite opcional)
+```
+
+| Servicio | Proceso | Cuenta | Escucha | Salida | Depende de |
+|---|---|---|---|---|---|
+| `shield-caddy` | `caddy.exe run --config ...\Caddyfile` | `NT SERVICE\shield-caddy` | 0.0.0.0:80 y :443 | 80 y 443 (ACME) | n/a |
+| `shield-api` | `shieldd.exe api --env-file shared.env --env-file api.env` | `NT SERVICE\shield-api` | 127.0.0.1:8080 (TLS, cliente Caddy obligatorio) | bloqueada | `shield-postgres` |
+| `shield-ingest` | `shieldd.exe ingest ...` | `NT SERVICE\shield-ingest` | 127.0.0.1:8081 (`/healthz`) | bloqueada | `shield-postgres`, `shield-nats` |
+| `shield-worker` | `shieldd.exe worker ...` | `NT SERVICE\shield-worker` | 127.0.0.1:8082 (`/healthz`) | 443, 465, 587 (E2: push, SMTP, feed, LLM, S3) | `shield-postgres`, `shield-nats` |
+| `shield-nats` | `nats-server.exe -c ...\nats.conf` | `NT SERVICE\shield-nats` | 127.0.0.1:4222, :8222 (monitoreo), :8443 (WebSocket) | bloqueada | n/a |
+| `shield-postgres` | servicio del instalador oficial, renombrado | `NT SERVICE\shield-postgres` | 127.0.0.1:5432 y [::1]:5432 | bloqueada | n/a |
+| tarea `Shield-Backup` | `powershell.exe -File Backup-Shield.ps1` | SYSTEM | n/a | solo la copia offsite opcional | n/a |
+
+Todos los servicios: inicio automático; SID de servicio `unrestricted` (lo usan la ACL y el firewall por servicio); `sc.exe privs` reducido a `SeChangeNotifyPrivilege` y `SeCreateGlobalPrivilege`, sin `SeImpersonatePrivilege` (habilita escaladas tipo "potato" a SYSTEM) [NV que PostgreSQL arranque así]; recuperación: reinicio a los 5 s, 30 s y 60 s, contador a cero cada 24 h, también ante salida con error (`failureflag 1`). Las cuentas virtuales no tienen contraseña ni inicio de sesión interactivo.
+
+### 19.3 `shieldd` en Windows
+
+- **Modo servicio**: si `svc.IsWindowsService()`, `svc.Run` con el rol; Stop y Shutdown cancelan el contexto; apagado ordenado en <= 15 s; un error de arranque sale con código distinto de cero para que actúe la recuperación. Fuera del SCM nada cambia.
+- **Event Log**: handler de `slog` sobre `x/sys/windows/svc/eventlog`; fuentes `shield-api`, `shield-ingest`, `shield-worker` en Application; IDs 1000 info, 2000 advertencia, 3000 error. `shieldd eventlog install|remove` registra las fuentes (lo corre el instalador como admin; `New-EventLog` no existe en PowerShell 7). Nunca valores secretos (1.9b).
+- **Configuración**: `--env-file` repetible (`shared.env` + `<rol>.env` en `C:\ProgramData\Shield\config`), formato `CLAVE=valor` sin interpolación; el archivo gana sobre el entorno; un secreto por nombre dentro del archivo se rechaza en producción igual que en el entorno. Cada rol recibe solo los `*_FILE` que usa (requiere 1.34.8: `api`, `ingest` y `worker` sin la contraseña del dueño).
+- **Defaults solo en Windows**: `SHIELD_SECRETS_DIR=%ProgramData%\Shield\secrets`, `SHIELD_NATS_CREDS_DIR=%ProgramData%\Shield\secrets\nats`, `POSTGRES_HOST=127.0.0.1`, `SHIELD_LISTEN_ADDR=127.0.0.1:8080` (hoy `:8080`, todas las interfaces).
+- **Chequeo de ACL** (hoy `perms_windows.go` es un no-op): `GetNamedSecurityInfo` + evaluación pura del descriptor (testeable con SDDL en memoria): DACL protegida (`SE_DACL_PROTECTED`), dueño SYSTEM o Administrators, ACEs solo de SYSTEM, Administrators y `NT SERVICE\shield-*` (estas solo lectura). Todo por SID: en un Windows en español el grupo se llama "Administradores". El mapeo exacto archivo a servicio lo controla el chequeo del despliegue contra `deploy/windows/secrets-acl.json`; cada slice que suma un secreto `*_FILE` lo agrega ahí.
+
+### 19.4 Directorios, ACL y secretos en reposo
+
+| Ruta | Acceso, además de SYSTEM y Administrators (control total) | Notas |
+|---|---|---|
+| `C:\Program Files\Shield\bin\` | lectura y ejecución heredada de Program Files | `shieldd.exe`, `caddy.exe`, `nats-server.exe`, `age.exe`; el chequeo re-verifica hashes |
+| `C:\Program Files\Shield\web\` | lectura `shield-caddy` | export estático + `_shield\csp.caddy` |
+| `C:\ProgramData\Shield\config\` | lectura: cada servicio sus archivos | sin secretos; herencia deshabilitada |
+| `...\Shield\pki\` | lectura `shield-caddy`, `shield-api` | solo público: `issuing.crt`, `root.crt`, `proxy-ca.crt` |
+| `...\Shield\secrets\` (carpeta) | ninguno | herencia deshabilitada; los servicios abren por ruta (`SeChangeNotifyPrivilege`); SACL de auditoría |
+| `secrets\master_key`, `issuing.key.enc`, `api-proxy.key` | lectura `shield-api` | |
+| `secrets\db_app_password` | lectura `shield-api`, `shield-ingest`, `shield-worker` | |
+| `secrets\caddy-proxy-client.key` | lectura `shield-caddy` | |
+| `secrets\nats\<tenant>.creds` | lectura `shield-ingest`, `shield-worker` | |
+| `secrets\postgres_password`, `postgres_superuser_password`, `backup.pgpass` | ninguno | CLI de administración y tarea de backup |
+| `...\Shield\data\{postgres,nats,caddy}\` | modificar: el servicio dueño | claves TLS y cuenta ACME en `caddy`; `-DataRoot` permite otro volumen; BitLocker recomendado |
+| `...\Shield\backup\` | ninguno | solo `.age` |
+| `...\Shield\logs\` | modificar: `shield-nats`, `shield-caddy` | `shieldd` usa el Event Log |
+
+DPAPI (ADR 21):
+
+| Opción | Tradeoff | Decisión |
+|---|---|---|
+| ACL por SID + BitLocker | La ACL frena a toda cuenta no admin; BitLocker cubre el disco robado; el backup se restaura en otro hardware | **Elegida** |
+| DPAPI de máquina por archivo | Lo descifra cualquier proceso local que pueda leer el archivo, justo lo que ya frena la ACL; un admin lo abre igual; ata los secretos al hardware (el backup los tendría que guardar sin envolver); `shieldd secrets rotate-master` (1.13b) y `SHIELD_MASTER_KEY_PREVIOUS_FILE` pasarían a tener dos formatos | Descartada |
+| DPAPI de usuario de cada cuenta virtual | Ata el secreto al servicio, pero un mismo secreto necesita un blob por servicio y la rotación la tiene que hacer cada cuenta | Descartada en el MVP; revisar con una clave en TPM |
+
+### 19.5 Caddy en Windows y canal con la API (ADR 20)
+
+- `deploy/windows/caddy/Caddyfile`: `http_port 80` y `https_port 443` (Windows no tiene puertos privilegiados: sin el mapeo 8080/8443 de compose), `admin off` (la API de admin en `localhost:2019` dejaría a cualquier proceso local reconfigurar el proxy; recargar = reiniciar el servicio), `storage file_system C:/ProgramData/Shield/data/caddy` (no depende del perfil de la cuenta virtual), log a archivo con rotación, mismos sitios y encabezados que la versión de compose.
+- **mTLS en loopback**: `shieldd pki proxy init` crea una CA local efímera (su clave se descarta después de emitir), un cert de servidor `shield-api.internal` para la API y uno de cliente para Caddy, de 2 años (el chequeo avisa 60 días antes; rotar = volver a correrlo). Caddy usa `reverse_proxy https://127.0.0.1:8080` con `transport http { tls_client_auth ...; tls_trust_pool file ...; tls_server_name shield-api.internal }` [NV sintaxis en la versión fijada]. La API exige `RequireAndVerifyClientCert`; sin `SHIELD_API_TLS_CERT_FILE`, `SHIELD_API_TLS_KEY_FILE` y `SHIELD_PROXY_CLIENT_CA_FILE`, en producción en Windows no arranca.
+- **Contrato `X-Client-Cert-Sha256`** (cierra 1.34.11): hex en minúsculas del SHA-256 del DER del cert hoja del agente, de `{http.request.tls.client.fingerprint}`; Caddy lo pisa en `agents.<dom>` y lo borra en `app.<dom>`; la API lo cree solo por el canal mTLS. Lo mismo con `X-Forwarded-For`: en Windows manda el par autenticado, no `SHIELD_TRUSTED_PROXIES`. La alternativa Linux puede adoptar el mismo canal; mientras tanto sigue con la subred fija.
+- NATS no cambia: el WebSocket queda en loopback y la autenticación es el JWT/nkey de cada agente.
+
+### 19.6 Consola estática y CSP en build (ADR 19)
+
+Hoy `web/src/proxy.ts` pone una CSP con nonce por request y `layout.tsx` fuerza `dynamic = 'force-dynamic'`. Un export estático no puede emitir nonces. Diseño:
+
+1. `next.config.ts`: `output: 'export'` (reemplaza `'standalone'` de 1.34.10) y `trailingSlash: true`; `rewrites` solo en `next dev`. Se borran `proxy.ts` y `force-dynamic`. Los encabezados fijos (`Referrer-Policy`, `Permissions-Policy`, HSTS) pasan al snippet de Caddy con los valores más estrictos de hoy.
+2. `web/scripts/csp-from-export.mjs` corre después de `next build` y, por cada HTML de `out/`:
+   - calcula SHA-256 de cada `<script>` inline (los `self.__next_f.push(...)`) y de cada `<style>` inline;
+   - reemplaza los `<script src="/_next/static/...">` por UN script inline cargador, con hash, que crea esos scripts con `async` (los tags de Next ya son `async`, así que el orden no cambia de garantías) y `noModule` donde corresponda; con `strict-dynamic` heredan la confianza, igual que los chunks que Next carga después. Borra los `<link rel=preload as=script>`, que serían violaciones. Es el patrón de CSP estricta por hashes para páginas estáticas;
+   - FALLA si encuentra manejadores `on*=`, URLs `javascript:`, scripts de otro origen, `<base>` o un script con `src` y contenido;
+   - escribe `out/_shield/csp.caddy`: un matcher por página (`/login/`, `/login/index.html`) con su `Content-Security-Policy`, y `default-src 'none'; frame-ancestors 'none'` para lo demás. Lo importan el Caddyfile de Windows y el de compose.
+3. Política de cada página: `default-src 'self'; script-src 'strict-dynamic' 'sha256-...'; style-src 'self' 'sha256-...'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`. Sin `unsafe-inline` ni `unsafe-eval`.
+4. Restricciones para la web: sin segmentos dinámicos con ID (`/hosts/[id]`); el detalle va por query string (`/hosts/detalle/?id=`) con `useSearchParams` dentro de `Suspense`; sin `next/image` optimizado, Server Actions ni cookies leídas del lado del servidor (la sesión ya la maneja la API Go). Afecta 1.38, 1.39 y 2.16.
+5. Verificación: Vitest del script con HTML de muestra; E2E (1.40) en Chromium, Firefox y WebKit con cero `securitypolicyviolation`.
+6. Planes B y C: si el cargador rompe la hidratación en algún motor, `script-src 'self' 'sha256-...'` sin `strict-dynamic` (sigue sin `unsafe-*`; riesgo residual aceptable porque el origen no sirve scripts controlados por usuarios y la API responde JSON con `nosniff`). Solo si eso también falla, Node.js como servicio (con WinSW) y nonce por request.
+
+Conclusión: el export estático mantiene una CSP estricta; el servidor no necesita Node.js.
+
+### 19.7 Instalador, chequeo, upgrade y desinstalación
+
+- `deploy/windows/Install-Shield.ps1` (Windows PowerShell 5.1, compatible con 7) + `Shield.Install.psm1`, con `SupportsShouldProcess` y `-ValidateOnly`. Parámetros: `-AppDomain`, `-AgentsDomain`, `-AcmeEmail`, `-PublicIPs`, `-RootExportPath`, `-AdminCidrs`, `-DataRoot`, `-BackupRecipient`, `-BinaryCache`.
+- Pasos idempotentes: validar (Server 2022 o 2025, admin, 80 y 443 libres, espacio, parámetros) → tomar binarios (descarga o `-BinaryCache`) y verificar SHA-256 contra `versions.json` → carpetas y ACL por SID (`icacls` con `*S-1-5-32-544`) → PostgreSQL con el instalador oficial desatendido y `--optionfile` (la contraseña no queda en la línea de comandos), cuenta virtual, `listen_addresses` y `pg_hba` solo loopback con `scram-sha-256`, locale independiente del SO → secretos generados → servicios → `shieldd eventlog install` → firewall y auditoría (1.34b) → `shieldd migrate` → `pki init --root-export` → `pki proxy init` → primer tenant y owner → tarea de backup (1.34c) → chequeo.
+- **Chequeo del despliegue**: `Test-ShieldDeployment.ps1` (host: servicios, cuentas, privilegios, puertos solo en loopback, firewall, Defender sin exclusiones, BitLocker, auditoría, hashes de binarios) que llama a `shieldd doctor` (app: config, ACL contra `secrets-acl.json`, base, bus, CA raíz ausente, vencimientos, último backup). Sale con código distinto de cero si algo no está sano.
+- **Upgrade**: verificar hashes → backup → parar servicios → binarios actuales a `bin\previous\` → nuevos → `migrate` → arrancar → chequeo; si falla, vuelve a los binarios previos y la guía indica el restore del backup previo.
+- **Desinstalación**: quita servicios, reglas, tarea y fuentes del Event Log; conserva `data`, `secrets` y `backup` salvo `-RemoveData` con confirmación; nunca borra backups.
+- **Firma**: el script se firma con el certificado de código (gate antes de vender). Hasta entonces el release publica su SHA-256 y la guía pide verificarlo antes de `Unblock-File`.
+- **Localización**: grupos por SID, reglas de firewall por `Name` (no `DisplayName`), subcategorías de `auditpol` por GUID.
+- **Endurecimiento (1.34b)**: entrada solo TCP 80 y 443 hacia `shield-caddy`; bloqueo explícito de 5432, 4222, 8222, 8443 y 8080 a 8082; salida bloqueada salvo loopback para api, ingest, nats y postgres; RDP y WinRM restringidos a `-AdminCidrs` (si falta, advertencia; nunca se habilitan); Defender activo y sin exclusiones (regla de producto; costo: algo de rendimiento de PostgreSQL, aceptable para < 100 hosts); auditoría de alta de servicios, cambios de firewall y de la política, y acceso y cambio de permisos en `secrets`; BitLocker recomendado con la clave de recuperación fuera del servidor; Windows Update en ventana de mantenimiento documentada, el chequeo avisa si el último parche tiene más de 35 días.
+
+### 19.8 Backups (1.34c)
+
+- Tarea `Shield-Backup` diaria (02:30, SYSTEM, `StartWhenAvailable`), con el script en `Program Files` (solo admins escriben).
+- Rol `shield_backup` con `LOGIN BYPASSRLS` y `pg_read_all_data`: con `FORCE ROW LEVEL SECURITY`, `pg_dump` como dueño falla porque desactiva `row_security`. Contraseña en `secrets\backup.pgpass`.
+- Tubería binaria `pg_dump -Fc | age -R recipients.txt` armada con `System.Diagnostics.Process` y copia de streams: el pipe de Windows PowerShell 5.1 entre ejecutables no es binario, y en un pipe de `cmd.exe` solo se ve el código de salida del último. Si cualquiera falla, se borra el `.age` parcial. El dump no toca el disco sin cifrar.
+- Secretos: `tar.exe` (incluido en Windows) de `secrets`, `config` y `pki` por la misma tubería hacia `age`.
+- Retención 14 días; copia offsite opcional (`-OffsitePath`); resultado al Event Log (fuente `shield-backup`) y a `backup\last-success.json` (el chequeo da no sano pasadas 26 h).
+- `age` para Windows fijado por versión y SHA-256. La clave privada nunca vive en el servidor: para un restore se trae en un medio externo y se retira después.
+
+### 19.9 CI
+
+- `server-windows` (cada PR): `go test ./...` de `server` en `windows-latest`. La integración con Docker sigue en ubuntu (mismo PostgreSQL 17 y NATS).
+- `windows-deploy.yml` (PRs que tocan `deploy/windows`): PSScriptAnalyzer, Pester 5 (nupkg fijado por SHA-256, no `Install-Module` sin verificar) y `-ValidateOnly`.
+- Humo completo (manual y nocturno, lento): instalación con certificados locales de Caddy, chequeo sano, kill de `shield-api` y reinicio, HTTP a HTTPS, 5432 y 4222 inalcanzables por la IP no loopback, backup y restore con una clave `age` generada en el job, desinstalación. Resuelve los [NV] de §19.10. Compila el CI; nadie compila local.
+
+### 19.10 Verificados / sin verificar
+
+| Ítem | Estado | Fuente |
+|---|---|---|
+| `svc.Run`, `svc.IsWindowsService`; `mgr.Config` con `ServiceStartName`, `SidType`, `DelayedAutoStart`; `SetRecoveryActions`, `SetRecoveryActionsOnNonCrashFailures`; `eventlog.InstallAsEventCreate`; `SecurityDescriptorFromString`, `GetNamedSecurityInfo`, `SE_DACL_PROTECTED`, `SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO` | [V] | código de `golang.org/x/sys` v0.50.0 (la versión de `server/go.mod`) en el module cache |
+| `perms_windows.go` no-op; `proxy.ts` con nonce; `force-dynamic`; `output: 'standalone'`; `SHIELD_LISTEN_ADDR` por defecto `:8080`; `Load` exige `POSTGRES_PASSWORD` en todo subcomando | [V] | repo, 2026-12-09 |
+| NATS como servicio | [NV] conocimiento previo, no re-consultado hoy (esta sesión no tuvo acceso web): `nats-server.exe` trae soporte nativo del SCM (`svc.Run`), se registra con `sc.exe create ... binPath= "nats-server.exe -c ..."` y `NATS_STARTUP_DELAY` ajusta la espera de arranque. Sin WinSW | docs.nats.io, "Windows Service"; lo confirma el humo de §19.9 |
+| Caddy como servicio | [NV] mismo caso: Caddy 2 corre bajo el SCM de forma nativa (`sc.exe create ... binPath= "caddy.exe run ..."`); `sc.exe` no recarga (con `admin off`, recargar = reiniciar). WinSW (MIT) solo si el humo falla | caddyserver.com/docs/running, "Windows service" |
+| PostgreSQL | [NV] instalador EDB desatendido (`--mode unattended`, `--optionfile`, `--servicename`, `--serviceaccount`); que deje `listen_addresses='*'` por defecto; arranque con cuenta virtual y sin `SeImpersonatePrivilege`. Plan B: binarios zip + `initdb` + `pg_ctl register` | postgresql.org/download/windows |
+| CSP del export | [NV] que Next 16 rechace `proxy.ts`, `rewrites` y segmentos dinámicos sin `generateStaticParams` con `output: 'export'`; que el cargador inline con hash + `strict-dynamic` hidrate igual en los tres motores. No se usa la coincidencia de hash con scripts externos vía SRI: soporte desparejo entre navegadores | nextjs.org (Static Exports, CSP), web.dev "Strict CSP"; lo confirma el E2E de 1.40 |
+| Firewall por servicio | [NV] reglas `-Service` con el SID de una cuenta virtual; si el firewall filtra loopback | learn.microsoft.com, módulo NetSecurity |
+| `age` | [NV] versión vigente, binario `windows-amd64`, licencia BSD-3-Clause | github.com/FiloSottile/age |
+| `windows-latest` | [NV] hoy Windows Server 2025, con admin; Pester preinstalado (igual se fija el nuestro) | imágenes de runners de GitHub |

@@ -2,14 +2,16 @@
 
 Nota de forma: el skill pide < 530 palabras, pero este cambio tiene 94 slices. Cada tarea va en 1 línea y los detalles viven en `design.md` (se cita la sección). Numeración: `PR E.N` es el slice, `E.N.k` la tarea. Las letras (`1.4b`, `2.6c`) son slices agregados al integrar `product-security` y las decisiones del CISO del 2026-12-08 (C1 a C5), para no renumerar los existentes. `depende de: 1.1` significa 1.1a y 1.1b. Los archivos de migración se citan por nombre (`*_audit_log.sql`) porque goose les asigna el número al mergear.
 
+Re-plan del 2026-12-09 (requisito del product owner: "Todo el portal va a correr en Windows, no quiero nada en Linux"): el despliegue de referencia es nativo en Windows Server 2022/2025 (design §19). Entran 1.34u a 1.34z y 1.34c, se rehace 1.34b con equivalentes de Windows, 1.34 queda como alternativa Linux y se ajustan 1.15b, 1.35, 1.35b y 1.40. Las letras siguen el orden de dependencias, salvo 1.34b y 1.34c, que van después del instalador.
+
 ## Review Workload Forecast
 
 | Field | Value |
 |-------|-------|
-| Estimated changed lines | 30.500 a 32.500 (E1: 18.500 a 19.500, E2: 12.000 a 13.000) |
+| Estimated changed lines | 33.100 a 35.100 (E1: 21.100 a 22.100, E2: 12.000 a 13.000) |
 | 400-line budget risk | High |
 | Chained PRs recommended | Yes |
-| Suggested split | 94 PRs de <= 400 líneas: 56 en Entrega 1 y 38 en Entrega 2 (30 slices nuevos por seguridad del producto y decisiones del CISO) |
+| Suggested split | 101 PRs de <= 400 líneas: 63 en Entrega 1 y 38 en Entrega 2 (30 slices por seguridad del producto y decisiones del CISO; 7 por el despliegue nativo en Windows: 1.34u a 1.34z y 1.34c) |
 | Delivery strategy | auto-chain |
 | Chain strategy | stacked-to-main |
 
@@ -33,7 +35,7 @@ Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca
 | U3 | Servidor: datos, secretos, auditoría, auth, PKI, NATS, enrolamiento, ingest, incidentes, API, cambios de política con una persona | 1.9 a 1.20b (incluye 1.9b, 1.11b, 1.12b, 1.13b, 1.18b) | Pista B |
 | U4 | Sensores Windows | 1.21 a 1.28 (incluye 1.23b) | Pista D, necesita puertos de 1.6 |
 | U5 | Agente instalable, canal, servicio y release | 1.29 a 1.33b | Une pistas A, B y D |
-| U6 | Deploy, docs, laboratorio y runbook de plataforma | 1.34 a 1.36b (incluye 1.34b, 1.35b, 1.36b) | Pista F |
+| U6 | Deploy en Windows Server (referencia), alternativa Linux, docs, laboratorio y runbook de plataforma | 1.34 a 1.36b (incluye 1.34u a 1.34z, 1.34b, 1.34c, 1.35b, 1.36b) | Pista F. 1.34 (compose) es la alternativa Linux; la referencia es 1.34u a 1.34c (design §19) |
 | U7 | Web mínima | 1.37 a 1.40 (incluye 1.39b: alertas de guardrail y usuarios) | Pista E |
 | U8 | Respuesta en el agente, cuatro ojos y auditoría | 2.1 a 2.9c (incluye 2.1b, 2.5b, 2.6b a 2.6g, 2.9b, 2.9c) | WFP, kill, comandos, C1, break-glass, kill switch, cuatro ojos, copia externa de auditoría (C5), rotación de claves y simulacro |
 | U9 | Aprobación humana y aviso fuera de banda | 2.10 a 2.17c (incluye 2.13b, 2.13c, 2.17b, 2.17c) | Servidor, push, mobile, SMTP, C3, web de cambios pendientes |
@@ -50,8 +52,9 @@ Supuestos de este desglose: (a) el código generado de `contracts/gen/` se marca
 | G5 | 1.9b y 1.11b (secretos y auditoría) con `policyguard` (1.4b) | independientes hasta 1.12b y 1.20b |
 | G6 | 2.1 a 2.4 (agente) con 2.6, 2.6b, 2.6d a 2.6g (cuatro ojos) y 2.10 (servidor) | tras 1.31 y 1.18 respectivamente; los cuatro ojos deben estar antes de 2.8.4 |
 | G7 | 2.14 (mobile) con 2.13b (SMTP), 2.18 (reporte) y 2.20 (feed servidor) | tras sus deps |
+| G8 | 1.34v y 1.34w (Windows) entre sí; después 1.34x y 1.34y en paralelo; 1.34b y 1.34c en paralelo | 1.34v y 1.34w tras 1.34u; 1.34x tras 1.34v, 1.34w y 1.15b; 1.34y tras 1.34v y 1.37; 1.34b y 1.34c tras 1.34z |
 
-Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./internal/app/...` (unit, cualquier SO); `cd agent && go test ./...` (Windows); `cd agent && go test -tags=integration ./internal/adapters/windows/...` (Windows, admin); `cd contracts/policyguard && go test ./...` (y `-fuzz=FuzzValidate -fuzztime=30s`); `cd server && go test ./...`; `cd server && go test -tags=integration ./...` (Docker); `pnpm --filter web test`; `pnpm --filter mobile test`; `golangci-lint run ./...`; `pnpm -r lint`; `pnpm -r typecheck`. Seguridad (design §18.7), en cada módulo Go: `govulncheck ./...` y `gosec ./...`; `gitleaks detect`; `pnpm audit --audit-level high`; `scripts/check-pinned-actions.sh`.
+Comandos de test (design §14): `cd agent && go test ./internal/domain/... ./internal/app/...` (unit, cualquier SO); `cd agent && go test ./...` (Windows); `cd agent && go test -tags=integration ./internal/adapters/windows/...` (Windows, admin); `cd contracts/policyguard && go test ./...` (y `-fuzz=FuzzValidate -fuzztime=30s`); `cd server && go test ./...`; `cd server && go test -tags=integration ./...` (Docker); `pnpm --filter web test`; `pnpm --filter mobile test`; `golangci-lint run ./...`; `pnpm -r lint`; `pnpm -r typecheck`. Seguridad (design §18.7), en cada módulo Go: `govulncheck ./...` y `gosec ./...`; `gitleaks detect`; `pnpm audit --audit-level high`; `scripts/check-pinned-actions.sh`. Despliegue en Windows (design §19.9, solo en CI `windows-latest`): `cd server && go test ./...`; `Invoke-Pester deploy/windows/tests`; `Invoke-ScriptAnalyzer -Path deploy/windows -Recurse`; `deploy/windows/Install-Shield.ps1 -ValidateOnly`.
 
 ---
 
@@ -297,7 +300,7 @@ Specs: `product-security` "Secretos del plano de control" ("Rotación de la mast
 - [ ] 1.13b.1 Test primero: cada valor cifrado guarda la versión de la clave; tras rotar, todo queda re-cifrado con la nueva, la vieja ya no descifra y los agentes siguen conectando (certificados y firmas intactos)
 - [ ] 1.13b.2 Formato de valor cifrado versionado (`v<N>:...`) en TOTP de usuarios, claves de tenant y CA emisora, con migración de datos
 - [ ] 1.13b.3 `shieldd secrets rotate-master` (transaccional y reanudable)
-- [ ] 1.13b.4 `shieldd pki init` exporta la CA raíz a un medio externo y la borra del servidor; `/readyz` y `shieldd doctor` advierten si la encuentran en `deploy/secrets/`
+- [ ] 1.13b.4 `shieldd pki init` exporta la CA raíz a un medio externo y la borra del servidor; `/readyz` y `shieldd doctor` advierten si la encuentran en `SHIELD_SECRETS_DIR` (`C:\ProgramData\Shield\secrets` en Windows, `deploy/secrets/` en la alternativa Linux)
 - [ ] 1.13b.5 Crear `docs/runbooks/secrets.md` (rotación de master key, contraseña de base, claves de API y SMTP; backup cifrado con `age` con la clave privada fuera del servidor)
 Tests: integración Postgres; unit del formato versionado.
 
@@ -329,8 +332,8 @@ Specs: `agent-enrollment` "Enrolamiento exitoso"; `tenant-management` alta de te
 - [ ] 1.15b.2 Secreto break-glass guardado SELLADO con la master key (AAD: tenant, agente y propósito), no solo como hash, para que el servidor pueda calcular el código HMAC del design §9.4; nunca se vuelve a devolver después del enrolamiento
 - [ ] 1.15b.3 La respuesta de `POST /agent/enroll` se arma con los tipos generados de `contracts/gen/go` (o un test que la decodifica en modo estricto con esos tipos), para que servidor y agente no diverjan
 - [ ] 1.15b.4 `SHIELD_SECRETS_DIR`, `SHIELD_AGENTS_URL` y `SHIELD_PUBLIC_IPS` pasan a `config.go` con validación; en producción, faltar una es error de arranque y no un endpoint que no se registra en silencio
-- [ ] 1.15b.6 El alta del tenant escribe las credenciales NATS de servicio del tenant (`<tenant-uuid>.creds` en `SHIELD_NATS_CREDS_DIR`, permisos 0600) que usan `ingest` y `worker`, y las incluye como objetivo de la rotación de la master key si quedan selladas
-- [ ] 1.15b.7 Crear `docs/runbooks/deploy.md` en español: VM Linux desde cero (Docker, DNS de los dos subdominios, firewall 80/443), generación de secretos, `pki init --root-export`, migraciones, alta del primer tenant y owner, `docker compose up` y verificación
+- [ ] 1.15b.6 El alta del tenant escribe las credenciales NATS de servicio del tenant (`<tenant-uuid>.creds` en `SHIELD_NATS_CREDS_DIR`) que usan `ingest` y `worker`, y las incluye como objetivo de la rotación de la master key si quedan selladas. Permisos: `0600` en Linux; en Windows, ACL sin herencia con lectura solo para `NT SERVICE\shield-ingest` y `NT SERVICE\shield-worker`, por SID (design §19.4; el chequeo de ACL entra en 1.34u)
+- [ ] 1.15b.7 Crear `docs/runbooks/deploy.md` en español para Windows Server 2022/2025 (referencia, design §19): DNS de los dos subdominios, prerrequisitos, firewall 80/443, secretos en `C:\ProgramData\Shield\secrets` con ACL por SID, `pki init --root-export` a un medio extraíble, migraciones, alta del primer tenant y owner y verificación. Si 1.34z todavía no está, documenta los pasos manuales equivalentes y 1.34z.6 lo pasa al instalador. La alternativa Linux queda en un apéndice corto (`docker compose up`)
 - [ ] 1.15b.5 Cubre 1.34.8 y 1.34.9: `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`; el bootstrap escribe los archivos públicos de NATS en `deploy/nats/auth/`
 Tests: integración Postgres + NATS.
 
@@ -563,9 +566,11 @@ Tests: humo del release en CI windows; laboratorio.
 
 ## 6. Deploy, docs, laboratorio
 
-### PR 1.34 Deploy con docker compose (~330 líneas, depende de: 1.9, 1.9b, 1.15)
-Meta: servidor completo desde `.env.example`, con secretos por archivo.
-Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos", "Reinicio", "Variable obligatoria faltante", "Servicio caído"; `product-security` "Secretos del plano de control".
+Desde 2026-12-09 el despliegue de REFERENCIA es nativo en Windows Server 2022/2025 (1.34u a 1.34z, 1.34b, 1.34c; design §19). 1.34 queda como ALTERNATIVA Linux para otros clientes, y además sirve para CI (integración y E2E). Cada slice que suma un secreto `*_FILE` (por ejemplo 2.6b, 2.12, 2.13b, 2.19, 2.20) lo agrega también a `deploy/windows/secrets-acl.json` y a los archivos `.env` de servicio de Windows.
+
+### PR 1.34 Deploy con docker compose: alternativa Linux (~330 líneas, depende de: 1.9, 1.9b, 1.15)
+Meta: servidor completo desde `.env.example`, con secretos por archivo. Ya no es el despliegue de referencia (ver arriba).
+Specs: `control-plane-deployment` "Despliegue alternativo con docker compose" ("Instalación limpia (alternativa)", "Variable obligatoria faltante (alternativa)"); `product-security` "Secretos del plano de control".
 - [x] 1.34.1 Crear `deploy/docker-compose.yml` y `docker-compose.dev.yml` (caddy, nats, postgres, api, ingest, worker) con healthchecks y `secrets:` montados desde `deploy/secrets/` en `/run/secrets` con modo `0400`
 - [x] 1.34.2 Crear `deploy/.env.example` solo con configuración no secreta y rutas `*_FILE` (variables del design §2); `deploy/secrets/README.md` con la lista de archivos secretos esperados
 - [x] 1.34.3 Crear `deploy/caddy/Caddyfile` (agents.<dom> con client auth obligatorio, app.<dom> TLS normal, redirección HTTP)
@@ -575,39 +580,112 @@ Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos
 - [x] 1.34.7 `shieldd healthcheck` (GET `/healthz` en `SHIELD_LISTEN_ADDR`; la imagen distroless no tiene shell ni curl) y `/healthz` también en `ingest` y `worker`
 - [ ] 1.34.8 `app.Load` exige `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`: `api`, `ingest` y `worker` no montan la contraseña del dueño de la base
 - [ ] 1.34.9 Generar en el bootstrap los archivos públicos de NATS en `deploy/nats/auth/` (JWT del operador y cuenta de sistema, `RenderServerFiles`)
-- [x] 1.34.10 `output: 'standalone'` en `web/next.config.ts` para la imagen `web`
+- [x] 1.34.10 `output: 'standalone'` en `web/next.config.ts` para la imagen `web` (lo reemplaza `output: 'export'` en 1.34y; compose pasa a servir el export desde Caddy)
 - [ ] 1.34.12 Compose: montar `SHIELD_MASTER_KEY_PREVIOUS_FILE` solo durante una rotación y pasar `--root-export` en el flujo de `pki init` (la raíz sale del servidor, 1.13b)
-- [ ] 1.34.11 Validar la sintaxis del Caddyfile en CI (`caddy validate` con la imagen fijada por digest) y definir en el design el header `X-Client-Cert-Sha256`
+- [ ] 1.34.11 Validar la sintaxis del Caddyfile en CI (`caddy validate` con la imagen fijada por digest). El header `X-Client-Cert-Sha256` ya está definido en design §19.5 y lo implementa 1.34v
 Tests: `down` y `up` conservan datos; HTTP plano redirige.
 Notas:
 - El ejemplo de configuración se llama `deploy/env.example` (no `.env.example`): una regla de permisos de la sesión bloquea escribir rutas `.env*` y no se esquiva. Uso: `cp deploy/env.example deploy/.env`.
 - Caddy escucha en 8080/8443 sin capacidades; compose publica 80/443. La redirección a HTTPS está escrita a mano.
 
-### PR 1.34b Restricción de la consola por red y backups (~330 líneas, depende de: 1.34, 1.13b)
-Meta: `app.<dom>` restringible a oficina o VPN, sin cortar enrolamiento, API móvil ni el canal de agentes; backups de base y de secretos.
-Specs: `product-security` "Superficie de administración restringible" ("Consola desde fuera de la lista", "Enrolamiento con la restricción activa"), "Secretos del plano de control" (backup cifrado fuera del servidor); `control-plane-deployment` backups; design §18.4, §18.5.
-- [ ] 1.34b.1 Test primero (compose dev, red Docker de subred conocida): con `SHIELD_ADMIN_ALLOWED_CIDRS` ajena, `app.<dom>/` responde 403 sin llegar a la API; `/api/v1/agent/enroll` y `/api/v1/mobile/*` (login incluido) NO responden 403; `agents.<dom>` no cambia; con la subred propia responde 200; sin la variable, la restricción está apagada
-- [ ] 1.34b.2 Modificar `deploy/caddy/Caddyfile`: matcher `remote_ip` con exclusión de esas rutas y `respond 403`, activo solo si la variable no está vacía
-- [ ] 1.34b.3 Crear `deploy/backup/` (`pg_dump -Fc` diario, retención 14 días; movido desde 1.34)
-- [ ] 1.34b.4 Crear `deploy/backup/backup-secrets.sh`: empaqueta `deploy/secrets/` y lo cifra con `age` para una clave pública; la privada queda fuera del servidor; test de ida y vuelta
-- [ ] 1.34b.5 Documentar en `deploy/caddy/README.md` las exclusiones y por qué
-- [ ] 1.34b.6 CI: job que corre las pruebas de Caddy
-Tests: `down` y `up` conservan datos; pruebas de Caddy en CI.
+### PR 1.34u `shieldd` en Windows: ACL de secretos y rutas por defecto (~300 líneas, depende de: 1.9b)
+Meta: en Windows el chequeo de archivos secretos deja de ser un no-op (hoy `perms_windows.go` devuelve `nil`) y los defaults apuntan a `%ProgramData%\Shield` y a loopback.
+Specs: `control-plane-deployment` "Secretos del host con ACL restrictivas" ("Archivo legible por Users", "Herencia activada"); `product-security` "Secretos del plano de control" ("Archivo secreto con permisos amplios"); design §19.3, §19.4; threat-model HOST-3.
+- [ ] 1.34u.1 Test primero (`//go:build windows`, sin admin): evaluación pura de descriptores armados con `windows.SecurityDescriptorFromString` (SDDL en memoria): lectura para Users (`S-1-5-32-545`), Everyone (`S-1-1-0`) o Authenticated Users (`S-1-5-11`) falla y nombra el archivo; DACL sin `SE_DACL_PROTECTED` falla; dueño distinto de SYSTEM o Administrators falla; escritura para `NT SERVICE\shield-*` falla; SYSTEM + Administrators + lectura de `NT SERVICE\shield-*` pasa. Siempre por SID, nunca por nombre localizado
+- [ ] 1.34u.2 Reemplazar el no-op de `server/internal/app/perms_windows.go` por `GetNamedSecurityInfo` (dueño y DACL) + la evaluación de 1.34u.1; en `dev` sigue siendo advertencia
+- [ ] 1.34u.3 Crear `server/internal/app/defaults_windows.go` (y su par para otros SO): `SHIELD_SECRETS_DIR` y `SHIELD_NATS_CREDS_DIR` bajo `%ProgramData%\Shield\secrets`, `POSTGRES_HOST=127.0.0.1`, `SHIELD_LISTEN_ADDR=127.0.0.1:8080`; Linux sin cambios (test por SO)
+- [ ] 1.34u.4 Job de CI `server-windows` en `ci.yml` (`windows-latest`): `cd server && go test ./...`, acciones fijadas por SHA
+Tests: `go test ./internal/app/...` en `windows-latest`; ubuntu sigue verde.
 
-### PR 1.35 Documentación E1 en español (~300 líneas, depende de: 1.34, 1.33)
-Meta: instalación, piloto, rollback, restore.
-Specs: `control-plane-deployment` "Salud y guía en español", "Restore".
-- [ ] 1.35.1 Crear `docs/install.md` (Linux limpio a servidor sano, paso a paso)
+### PR 1.34v Canal autenticado Caddy a API y Caddyfile de Windows (~360 líneas, depende de: 1.13, 1.34u)
+Meta: la API solo atiende a Caddy por mTLS en loopback; ningún proceso local puede falsificar `X-Forwarded-For` ni `X-Client-Cert-Sha256`.
+Specs: `product-security` "Canal autenticado entre el proxy y la API" ("Proceso local sin certificado", "Encabezado falsificado desde Internet", "Canal sin configurar"); `control-plane-deployment` "TLS en el proxy" ("HTTP plano"); design §19.5, ADR 20; threat-model HOST-6.
+- [ ] 1.34v.1 Test primero (certs generados en el test con `crypto/x509`): sin certificado de cliente o con uno de otra CA no hay handshake; con el de Caddy responde y cree `X-Forwarded-For`; `X-Client-Cert-Sha256` fuera del canal mTLS se ignora; en producción en Windows, faltar `SHIELD_API_TLS_CERT_FILE`, `SHIELD_API_TLS_KEY_FILE` o `SHIELD_PROXY_CLIENT_CA_FILE` no arranca y nombra la variable
+- [ ] 1.34v.2 Listener TLS de `shieldd api` con `RequireAndVerifyClientCert` cuando el canal está configurado; el par autenticado reemplaza a `SHIELD_TRUSTED_PROXIES` para creer los encabezados
+- [ ] 1.34v.3 `shieldd pki proxy init`: CA local efímera (clave descartada), cert de servidor `shield-api.internal` y cert de cliente de Caddy, 2 años; públicos en `pki\`, claves en `secrets\`
+- [ ] 1.34v.4 Contrato de `X-Client-Cert-Sha256` (hex en minúsculas del SHA-256 del DER del cert hoja): test con el formato de `{http.request.tls.client.fingerprint}` fijado
+- [ ] 1.34v.5 Crear `deploy/windows/caddy/Caddyfile`: 80/443, `admin off`, `storage file_system`, log con rotación, `agents.<dom>` con mTLS de agentes, `/nats` al WebSocket local, `/v1/*` y `/api/v1/*` a la API por mTLS, redirección HTTP; `caddy validate` en CI con el binario fijado por SHA-256
+Tests: unit en ubuntu y `windows-latest`; `caddy validate` en CI.
+
+### PR 1.34w `shieldd` como servicio de Windows y Event Log (~340 líneas, depende de: 1.34u)
+Meta: `api`, `ingest` y `worker` corren bajo el SCM, paran limpio, se reinician solos y registran en el Event Log.
+Specs: `control-plane-deployment` "Servicios de Windows con cuenta propia y recuperación" ("Proceso terminado", "Variable obligatoria faltante"); `product-security` "Secretos del plano de control" ("Master key en variable de entorno", también dentro del archivo de configuración); design §19.3.
+- [ ] 1.34w.1 Test primero: handler del servicio con un SCM falso (canales de `svc.ChangeRequest` y `svc.Status`): Stop y Shutdown cancelan el contexto y reportan StopPending y Stopped en <= 15 s; un error de configuración termina con código distinto de cero y nombra la variable; ningún registro contiene valores de secretos
+- [ ] 1.34w.2 Crear `server/cmd/shieldd/service_windows.go` (`svc.IsWindowsService`, `svc.Run` con el rol) y `service_other.go`; fuera del SCM `run` no cambia
+- [ ] 1.34w.3 Crear `server/internal/app/eventlog_windows.go`: handler de `slog` sobre `x/sys/windows/svc/eventlog`, fuentes `shield-api`, `shield-ingest`, `shield-worker`, IDs 1000/2000/3000; subcomando `shieldd eventlog install|remove`
+- [ ] 1.34w.4 Crear `server/internal/app/envfile.go`: `--env-file` repetible (`CLAVE=valor`, sin interpolación, el archivo gana sobre el entorno); test primero de que un secreto por nombre dentro del archivo se rechaza en producción igual que en el entorno (1.9b)
+- [ ] 1.34w.5 Test de integración (tag `integration`, `windows-latest`, admin): registrar un servicio de prueba con cuenta virtual y recuperación, arrancarlo, matar el proceso, ver el reinicio y el evento en el Event Log, desinstalarlo
+Tests: unit e integración con tag en `windows-latest`.
+
+### PR 1.34x Instalador 1/2: binarios fijados, ACLs, PostgreSQL y servicios (~400 líneas, depende de: 1.34v, 1.34w, 1.15b)
+Meta: `Install-Shield.ps1` idempotente, con modo validación, deja PostgreSQL y los cinco servicios del producto creados con cuenta virtual, privilegios mínimos, recuperación y ACLs; Pester en CI.
+Specs: `control-plane-deployment` "Instalación nativa en Windows Server" ("Reejecución", "Binario alterado", "Modo validación", "Puerto ocupado"), "Servicios de Windows con cuenta propia y recuperación", "PostgreSQL y NATS no alcanzables desde la red", "Secretos del host con ACL restrictivas" ("Cuenta de servicio ajena"); design §19.2, §19.4, §19.7.
+- [ ] 1.34x.1 Test primero (Pester 5 con mocks): SHA-256 distinto aborta antes de cualquier cambio y nombra el archivo; la segunda corrida no crea nada; `-ValidateOnly` no llama a ningún cmdlet que cambie el sistema; 443 ocupado aborta nombrando el proceso; las ACL se arman por SID (`*S-1-5-32-544`), nunca por nombre
+- [ ] 1.34x.2 Crear `deploy/windows/versions.json` (instalador oficial de PostgreSQL 17, `nats-server`, Caddy, `age`, Pester: versión, URL, SHA-256) y `Get-ShieldBinary` (descarga o `-BinaryCache`; verifica antes de usar)
+- [ ] 1.34x.3 Crear `deploy/windows/Shield.Install.psm1` e `Install-Shield.ps1` (Windows PowerShell 5.1, `SupportsShouldProcess`, `-ValidateOnly`): prerrequisitos, carpetas y ACL de design §19.4 con herencia deshabilitada, `deploy/windows/secrets-acl.json`
+- [ ] 1.34x.4 PostgreSQL desatendido con `--optionfile`; servicio `shield-postgres` con cuenta virtual; `listen_addresses` y `pg_hba` solo loopback con `scram-sha-256`; locale independiente del SO; si el modo desatendido no lo permite, plan B de design §19.10 (zip + `pg_ctl register`) y se registra el hallazgo [NV]
+- [ ] 1.34x.5 Servicios `shield-nats`, `shield-caddy`, `shield-api`, `shield-ingest`, `shield-worker`: cuenta virtual, SID `unrestricted`, `sc.exe privs` mínimos, recuperación 5/30/60 s con `failureflag 1`, dependencias, archivos `.env` por servicio, `shieldd eventlog install`. NATS y Caddy con su soporte nativo del SCM [NV]; WinSW (MIT) solo si falla, registrando el hallazgo
+- [ ] 1.34x.6 Crear `deploy/windows/nats/nats.conf` (loopback, rutas bajo `C:\ProgramData\Shield\data\nats`, log con rotación) y `.github/workflows/windows-deploy.yml`: PSScriptAnalyzer, Pester (nupkg fijado por SHA-256) y `-ValidateOnly` con una config de ejemplo (`example.com`)
+Tests: Pester y `-ValidateOnly` en `windows-latest`.
+
+### PR 1.34y Consola como export estático y CSP por hashes en build (~390 líneas, depende de: 1.37, 1.34v)
+Meta: la consola sale como archivos estáticos que sirve Caddy, sin Node.js en el servidor, con CSP por página sin `unsafe-inline` ni `unsafe-eval`.
+Specs: `product-security` "Consola con CSP estricta sin runtime de servidor" ("Script inyectado", "Manejador inline en el build"); `control-plane-deployment` "Consola sin runtime en el servidor"; design §19.6, ADR 19; threat-model WEB-2.
+- [ ] 1.34y.1 Test primero (Vitest, HTML de muestra): cada script y estilo inline sale con su SHA-256; los `<script src="/_next/static/...">` pasan a un cargador inline con hash; un `onclick`, una URL `javascript:` o un script de otro origen hacen fallar el build nombrando la página; `csp.caddy` tiene un matcher por página y la política por defecto
+- [ ] 1.34y.2 `web/next.config.ts`: `output: 'export'`, `trailingSlash: true`, `rewrites` solo en `next dev`; borrar `web/src/proxy.ts` y `dynamic = 'force-dynamic'`; actualizar `next-config.test.ts` y `security-headers.test.ts` (`buildCsp(hashes)`)
+- [ ] 1.34y.3 Crear `web/scripts/csp-from-export.mjs` (parser HTML fijado, sin regex) como `postbuild`; salida `out/_shield/csp.caddy` y `out/_shield/csp.json`
+- [ ] 1.34y.4 Servir `out/` con `file_server` e importar `csp.caddy` en `deploy/windows/caddy/Caddyfile` y en `deploy/caddy/Caddyfile`; encabezados fijos en el snippet de Caddy con los valores de hoy; caché `immutable` para `/_next/static/*`
+- [ ] 1.34y.5 Alternativa Linux: compose deja el contenedor `web` y una imagen de Caddy lleva el export (`deploy/docker/caddy.Dockerfile`); el humo de `deploy.yml` sigue verde
+Tests: `pnpm --filter web test`; build en CI; humo de compose.
+Nota: desde este slice las vistas con ID van por query string (design §19.6, punto 4). Si el cargador rompe la hidratación en el E2E de 1.40, plan B de §19.6 (`'self'` + hashes) sin volver a Node.
+
+### PR 1.34z Instalador 2/2: bootstrap, chequeo, upgrade y desinstalación (~390 líneas, depende de: 1.34x, 1.34y, 1.13b)
+Meta: del servidor limpio a un servidor sano con un comando; upgrade con vuelta atrás y desinstalación que no pierde datos.
+Specs: `control-plane-deployment` "Instalación nativa en Windows Server" ("Instalación limpia"), "Servicios de Windows con cuenta propia y recuperación" ("Proceso terminado", "Reinicio del servidor", "Servicio caído"), "TLS en el proxy" ("Superficie expuesta"), "PostgreSQL y NATS no alcanzables desde la red" ("Conexión desde la red"), "Secretos del host con ACL restrictivas" ("Deriva detectada"), "Upgrade y desinstalación", "Consola sin runtime en el servidor"; design §19.7, §19.9.
+- [ ] 1.34z.1 Test primero (Pester con mocks): el bootstrap corre `migrate`, `pki init --root-export`, `pki proxy init` y el alta del primer tenant y owner una sola vez; el upgrade llama al backup antes de `migrate` y, si `migrate` falla, vuelve a `bin\previous\`; la desinstalación sin `-RemoveData` no toca `data`, `secrets` ni `backup`
+- [ ] 1.34z.2 Bootstrap: generar secretos (master key, contraseñas) directo en `secrets\` con su ACL, nunca por pantalla ni por línea de comandos; copiar el export de la web; arrancar servicios en orden
+- [ ] 1.34z.3 Crear `deploy/windows/Test-ShieldDeployment.ps1` (servicios, cuentas, privilegios, puertos solo en loopback con una prueba por la IP no loopback, hashes de binarios) y sumar a `shieldd doctor` los chequeos de Windows (ACL de todos los secretos contra `secrets-acl.json`, vencimiento del canal del proxy)
+- [ ] 1.34z.4 `Update-Shield` y `Uninstall-Shield` (design §19.7)
+- [ ] 1.34z.5 Humo completo en `windows-deploy.yml` (manual y nocturno): instalar con certificados locales de Caddy, chequeo sano, kill de `shield-api` y reinicio en <= 60 s, HTTP a HTTPS, 5432 y 4222 inalcanzables por la IP no loopback, sin `node.exe`, upgrade a la misma versión, desinstalación. Registrar en el PR los [NV] de design §19.10 resueltos
+- [ ] 1.34z.6 Actualizar `docs/runbooks/deploy.md` (1.15b.7) para usar el instalador
+Tests: Pester en cada PR; humo completo manual o nocturno.
+
+### PR 1.34b Restricción de red y endurecimiento del host Windows (~360 líneas, depende de: 1.34z)
+Meta: equivalentes de Windows a las redes internas de compose: firewall de entrada y de salida por servicio, consola restringible por CIDR, RDP y WinRM acotados, Defender sin exclusiones y auditoría. Los backups pasan a 1.34c.
+Specs: `product-security` "Superficie de administración restringible" ("Consola desde fuera de la lista", "Enrolamiento con la restricción activa"); `control-plane-deployment` "Endurecimiento del host" ("Regla de entrada extra", "Exclusión de Defender", "Salida bloqueada", "Cambio auditado"), "PostgreSQL y NATS no alcanzables desde la red" ("Configuración ampliada por error"); design §18.4, §19.7; threat-model HOST-4, HOST-8.
+- [ ] 1.34b.1 Test primero (Pester con mocks): solo hay reglas de entrada para TCP 80 y 443 hacia `shield-caddy`; bloqueo explícito de 5432, 4222, 8222, 8443 y 8080 a 8082; salida bloqueada salvo loopback para api, ingest, nats y postgres; RDP y WinRM se restringen por `Name` de regla (no `DisplayName`) solo si hay `-AdminCidrs` y nunca se habilitan; ninguna exclusión de Defender; `auditpol` por GUID
+- [ ] 1.34b.2 Implementar en `Shield.Install.psm1` el firewall, la auditoría (alta de servicios, cambios de firewall y de la política, SACL en `secrets`) y la política de Windows Update documentada
+- [ ] 1.34b.3 Consola restringible: matcher `remote_ip` con `SHIELD_ADMIN_ALLOWED_CIDRS` en ambos Caddyfiles, sin cortar `/api/v1/agent/enroll`, `/api/v1/mobile/*` ni `agents.<dom>`; pruebas en el humo de compose (subred conocida) y en el de Windows
+- [ ] 1.34b.4 `Test-ShieldDeployment.ps1`: reglas de entrada extra (por ejemplo 3389 desde cualquier IP), Defender activo y sin exclusiones sobre rutas o binarios del producto, `listen_addresses` de PostgreSQL, BitLocker en el volumen de datos (advertencia), auditoría aplicada, último parche de más de 35 días (advertencia)
+- [ ] 1.34b.5 Documentar en `deploy/windows/README.md` las reglas, las exclusiones de la consola y por qué
+Tests: Pester en CI; el humo completo verifica que `shield-api` no sale a Internet.
+
+### PR 1.34c Backups en Windows: tarea programada, `pg_dump` y `age` (~330 líneas, depende de: 1.34z, 1.13b)
+Meta: backup diario cifrado de base y de secretos, con retención, sin texto plano en disco, y restore probado.
+Specs: `control-plane-deployment` "Persistencia y backup" ("Backup diario", "Retención", "Falla del backup", "Restore"); `product-security` "Secretos del plano de control" (backup cifrado fuera del servidor); design §19.8; threat-model HOST-9.
+- [ ] 1.34c.1 Test primero (Pester): si `pg_dump` sale con error no queda `.age` parcial aunque `age` termine bien; la retención borra solo `.age` de más de 14 días; el resultado va al Event Log y a `last-success.json`
+- [ ] 1.34c.2 Migración `*_backup_role.sql`: rol `shield_backup` con `LOGIN BYPASSRLS` y `pg_read_all_data`; test de integración: `pg_dump` con ese rol vuelca filas de dos tenants con RLS forzada
+- [ ] 1.34c.3 Crear `deploy/windows/backup/Backup-Shield.ps1`: tuberías binarias `pg_dump -Fc | age -R` y `tar.exe` de `secrets`, `config` y `pki` hacia `age -R`, con `System.Diagnostics.Process` y chequeo de ambos códigos de salida; copia offsite opcional
+- [ ] 1.34c.4 Registrar la tarea `Shield-Backup` desde el instalador (SYSTEM, diaria, `StartWhenAvailable`); `shieldd doctor` marca no sano si el último backup correcto tiene más de 26 h
+- [ ] 1.34c.5 Humo completo: backup con una clave `age` generada en el job, restore en una base vacía (tenants, hosts e incidentes vuelven) y descifrado imposible sin la clave privada
+Tests: Pester en CI; integración de la migración en ubuntu; humo completo.
+Nota: la alternativa Linux no recibe backup automatizado en el MVP; su apéndice documenta `pg_dump` manual con el mismo rol.
+
+### PR 1.35 Documentación E1 en español (~330 líneas, depende de: 1.33, 1.34z, 1.34b, 1.34c)
+Meta: instalación en Windows Server, upgrade, desinstalación, piloto, rollback, backup y restore.
+Specs: `control-plane-deployment` "Salud y guía en español" ("Guía completa"), "Persistencia y backup" ("Restore"), "Upgrade y desinstalación".
+- [ ] 1.35.1 Crear `docs/install.md`: Windows Server 2022/2025 limpio a servidor sano con el instalador (verificar el SHA-256 del paquete antes de `Unblock-File` mientras no esté firmado); requisitos de red del cliente; apéndice corto con la alternativa Linux
 - [ ] 1.35.2 Crear `docs/runbooks/pilot.md` (sombra 2 a 4 semanas, calibración, métrica de FP)
-- [ ] 1.35.3 Crear `docs/runbooks/rollback.md` y `docs/runbooks/restore.md`
-- [ ] 1.35.4 Ensayo cronometrado de instalación en Linux limpio (< 30 min) y restore con tenants, hosts e incidentes
+- [ ] 1.35.3 Crear `docs/runbooks/rollback.md` (upgrade fallido, binarios previos) y `docs/runbooks/restore.md` (clave privada `age` traída en un medio externo y retirada al terminar)
+- [ ] 1.35.4 Ensayo cronometrado de instalación en un Windows Server limpio (< 30 min) y restore con tenants, hosts e incidentes
 Tests: ensayo registrado en el PR.
 
-### PR 1.35b Runbook de compromiso de plataforma, documento (~150 líneas, depende de: 1.34b, 1.13b)
+### PR 1.35b Runbook de compromiso de plataforma, documento (~180 líneas, depende de: 1.34b, 1.13b)
 Meta: procedimiento escrito y revisado. El código de rotación y el simulacro entran en E2 (2.9b, 2.9c), junto con la capacidad que protegen.
-Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Reporte externo"); design §18.9.
+Specs: `product-security` "Divulgación y respuesta a compromiso de plataforma" ("Reporte externo"); design §18.9, §19; threat-model HOST-1 a HOST-10.
 - [ ] 1.35b.1 Crear `docs/runbooks/platform-compromise.md` con los 6 pasos de §18.9 (contener, clave de tenant, CA emisora, raíz comprometida, hosts aislados, reconstruir y rotar secretos); los pasos que dependen de código de E2 quedan marcados "disponible desde 2.7, 2.9b o 2.9c"
-- [ ] 1.35b.2 Revisar `SECURITY.md` (contacto, plazos, alcance) y enlazar el runbook desde `README.md` y `docs/runbooks/secrets.md`
+- [ ] 1.35b.2 Pasos propios del host Windows: preservar el registro de Seguridad y el Event Log antes de tocar nada, reconstruir el servidor desde cero (no limpiarlo), rotar todos los secretos y el canal del proxy (`pki proxy init`), y antes de volver a producción revisar cuentas locales, reglas de firewall, exclusiones de Defender y hashes de binarios
+- [ ] 1.35b.3 Revisar `SECURITY.md` (contacto, plazos, alcance) y enlazar el runbook desde `README.md` y `docs/runbooks/secrets.md`
 Tests: revisión del documento en el PR (enlaces válidos).
 
 ### PR 1.36 Simulador `ransim` y laboratorio (~390 líneas, depende de: 1.31)
@@ -643,7 +721,7 @@ Specs: `web-console` "Idioma"; `tenant-management` "Autenticación de usuarios".
 Tests: `pnpm --filter web test`; CI ubuntu.
 Notas:
 - Cuenta bloqueada, deshabilitada o con credenciales malas devuelven el mismo 401 a propósito (no revela cuentas); la web no puede distinguirlas y el mensaje menciona el bloqueo.
-- CSP con nonce por request y `strict-dynamic` en `src/proxy.ts`, sin `unsafe-eval` en producción; verificada solo con tests unitarios hasta que haya un render real (1.40).
+- CSP con nonce por request y `strict-dynamic` en `src/proxy.ts`, sin `unsafe-eval` en producción; verificada solo con tests unitarios hasta que haya un render real (1.40). La reemplaza la CSP por hashes en build del export estático (1.34y, design §19.6).
 - `eslint` queda en 9.39.5 (fin de vida) porque `eslint-config-next` 16.5.1 no acepta 10; es solo de desarrollo, revisar cuando `eslint-config-next` lo soporte.
 - Los endpoints que mutan y ya están en el contrato (allowlist, hosts protegidos, políticas, tokens de enrolamiento) todavía no declaran el header CSRF: declararlo al implementarlos (1.15, 1.19, 1.20).
 
@@ -655,6 +733,7 @@ Specs: `web-console` "Vista de hosts" ("Host sin contacto"), "Gestión de proteg
 - [ ] 1.38.3 Detalle de host con control de `protegido` solo para `owner` (TOTP, 1.20b; en E2 pasa a solicitud, 2.17c)
 - [ ] 1.38.4 Polling cada 5 s y banner "datos desactualizados" con reintento
 Tests: Vitest con mock del contrato.
+Nota: export estático (1.34y): el detalle va en `/hosts/detalle/?id=<id>` con `useSearchParams` dentro de `Suspense`, no en `/hosts/[id]` (design §19.6).
 
 ### PR 1.39 Web: incidentes y allowlist (~380 líneas, depende de: 1.38, 1.20b)
 Meta: lista y detalle con línea de tiempo, clasificación, allowlist, tokens.
@@ -665,6 +744,7 @@ Specs: `web-console` "Vista de incidentes" ("Detalle en sombra"); `incident-mana
 - [ ] 1.39.4 Pantallas de allowlist (alta inmediata con TOTP y auditoría en E1) y de tokens de enrolamiento (con lote CSV)
 - [ ] 1.39.5 Pantalla de política (ver versión y avance de aplicación)
 Tests: Vitest.
+Nota: mismo criterio que 1.38 para el detalle de incidente (`/incidentes/detalle/?id=<id>`).
 
 ### PR 1.39b Web: alertas de guardrail y usuarios (~220 líneas, depende de: 1.39, 1.18b, 1.12b)
 Meta: ver los rechazos del agente y administrar bloqueos de cuentas.
@@ -674,10 +754,11 @@ Specs: `tenant-management` "Fuerza bruta sobre una cuenta" (desbloqueo); `produc
 - [ ] 1.39b.3 Pantalla de usuarios: desbloquear cuenta y reset de TOTP (owner)
 Tests: Vitest con mock del contrato.
 
-### PR 1.40 E2E web y latencia de visualización (~270 líneas, depende de: 1.39b, 1.34)
-Meta: Playwright contra compose dev; cierre de E1.
-Specs: `web-console` "Latencia de visualización" ("Evento nuevo"); `tenant-management` "Test RLS automatizado" (nivel UI).
-- [ ] 1.40.1 Configurar Playwright contra `docker compose` dev
+### PR 1.40 E2E web y latencia de visualización (~300 líneas, depende de: 1.39b, 1.34, 1.34y)
+Meta: Playwright contra compose dev (en CI; sirve el mismo export estático que Windows); cierre de E1.
+Specs: `web-console` "Latencia de visualización" ("Evento nuevo"); `tenant-management` "Test RLS automatizado" (nivel UI); `product-security` "Consola con CSP estricta sin runtime de servidor" ("Sin violaciones en uso normal").
+- [ ] 1.40.1 Configurar Playwright contra `docker compose` dev, con Chromium, Firefox y WebKit
+- [ ] 1.40.7 Test: login y vistas de E1 sin ningún `securitypolicyviolation` en los tres motores; un `<script>` inyectado en una página de prueba no se ejecuta. Si falla la hidratación con el cargador, aplicar el plan B de design §19.6 y registrarlo
 - [ ] 1.40.2 Test: evento publicado por NATS aparece en la lista en <= 10 s sin recargar
 - [ ] 1.40.3 Test: usuario del tenant A no ve host ni incidente del tenant B
 - [ ] 1.40.4 Test: servidor cae y la consola muestra "datos desactualizados" y se recupera
@@ -776,7 +857,7 @@ Specs: `product-security` "Copia externa de la auditoría" ("Bucket inalcanzable
 - [ ] 2.6b.1 Test primero (MinIO con Object Lock en testcontainers): con `AUDIT_OFFSITE_ENABLED=true` cada lote de `audit_log` aparece como objeto inmutable con `prev_hash`; borrar o sobrescribir el objeto falla por retención; apagada no envía nada; con el bucket caído la acción auditada igual se completa y el envío se reintenta
 - [ ] 2.6b.2 Crear `server/internal/adapters/auditsink/s3.go` (cliente S3-compatible [NV librería y licencia], retención Object Lock en modo compliance, claves `tenant/aaaa/mm/dd/<seq_desde>-<seq_hasta>.json`)
 - [ ] 2.6b.3 Job `jobs.auditship` del worker: envía las entradas con `seq` mayor que `shipped_through_seq` (tabla `audit_shipping_state`) después del commit, con backoff
-- [ ] 2.6b.4 Config `AUDIT_OFFSITE_ENABLED` (false por defecto), `AUDIT_S3_ENDPOINT`, `AUDIT_S3_BUCKET`, `AUDIT_S3_ACCESS_KEY_FILE`, `AUDIT_S3_SECRET_KEY_FILE` (1.9b); agregarlas a `deploy/.env.example` y a los secrets de compose
+- [ ] 2.6b.4 Config `AUDIT_OFFSITE_ENABLED` (false por defecto), `AUDIT_S3_ENDPOINT`, `AUDIT_S3_BUCKET`, `AUDIT_S3_ACCESS_KEY_FILE`, `AUDIT_S3_SECRET_KEY_FILE` (1.9b); agregarlas a `deploy/.env.example` y a los secrets de compose, y a `deploy/windows/secrets-acl.json` y al `.env` de `shield-worker` (lectura solo para `NT SERVICE\shield-worker`)
 - [ ] 2.6b.5 Anotar en `docs/runbooks/secrets.md` el gate "habilitada antes de vender"
 Tests: integración con MinIO.
 
@@ -1062,7 +1143,7 @@ Specs: `host-isolation` "Sin servidor"; criterios de éxito del proposal.
 - [ ] 2.24.4 Guía de paso a enforce por tenant (criterio de FP cumplido, hosts no críticos primero)
 - [ ] 2.24.5 Test de reporte base <= 60 s tras aislar en laboratorio
 - [ ] 2.24.6 Calibrar con los datos de sombra los valores INICIALES de `policyguard` (High 60 a 85, Critical 85 a 98, topes, decaimiento) y registrar el ajuste; si cambian, entran con un instalador nuevo (design §18.6)
-- [ ] 2.24.7 Repasar la lista "Gates antes de vender" del proposal (pentest, legal, OV/EV, feed, passkeys C4, copia externa de auditoría C5) y dejar el estado de cada una; confirmar que el simulacro de 2.9c está registrado
+- [ ] 2.24.7 Repasar la lista "Gates antes de vender" del proposal (pentest, legal, OV/EV, feed, passkeys C4, copia externa de auditoría C5, instalador PowerShell del servidor firmado, design §19.7) y dejar el estado de cada una; confirmar que el simulacro de 2.9c está registrado
 Tests: corridas registradas en el PR.
 
 ---
@@ -1106,16 +1187,23 @@ Tests: corridas registradas en el PR.
 | 1.32, 1.36 | 1.31 |
 | 1.33 | 1.31, 1.32 |
 | 1.33b | 1.33 |
-| 1.34 | 1.9, 1.9b, 1.15 |
-| 1.34b | 1.34, 1.13b |
-| 1.35 | 1.33, 1.34 |
+| 1.34 (alternativa Linux) | 1.9, 1.9b, 1.15 |
+| 1.34u | 1.9b |
+| 1.34v | 1.13, 1.34u |
+| 1.34w | 1.34u |
+| 1.34x | 1.34v, 1.34w, 1.15b |
+| 1.34y | 1.37, 1.34v |
+| 1.34z | 1.34x, 1.34y, 1.13b |
+| 1.34b | 1.34z |
+| 1.34c | 1.34z, 1.13b |
+| 1.35 | 1.33, 1.34z, 1.34b, 1.34c |
 | 1.35b | 1.34b, 1.13b |
 | 1.36b | 1.36, 1.33b |
 | 1.37 | 1.2, 1.12b |
 | 1.38 | 1.19, 1.20b, 1.37 |
 | 1.39 | 1.38, 1.20b |
 | 1.39b | 1.39, 1.18b, 1.12b |
-| 1.40 | 1.34, 1.39b |
+| 1.40 | 1.34, 1.34y, 1.39b |
 | 2.1b | 2.1, 1.4b |
 | 2.2 | 2.1, 2.1b |
 | 2.5 | 1.30, 2.3, 1.8b |
@@ -1155,4 +1243,10 @@ Tests: corridas registradas en el PR.
 | El CI de seguridad bloquea todo desde 1.1b (falsos positivos de `gosec`, ruido de `govulncheck`) | Frena la cadena | Convención `#nosec Gxxx -- motivo` revisada por humano; `govulncheck` solo falla en alcanzables |
 | Sin branch protection en el plan gratuito (SC-7) | Un push directo a `main` esquiva el CI | Convención de mergear solo con CI verde y revisión humana (1.1b.7); evaluar el plan pago antes de vender |
 | La regla C1 (evidencia local >= Medium en 24 h) rechaza un aislamiento legítimo | Un analista no puede aislar un host sin evidencia | Decisión del CISO: queda fuera del MVP; usar el firewall del cliente; se revisa con C2 |
-| Gates antes de vender (pentest, legal, OV/EV, feed, C4, C5) | Bloquean el primer cliente pago | No son código: se repasan en 2.24.7 |
+| Gates antes de vender (pentest, legal, OV/EV, feed, C4, C5, instalador PowerShell firmado) | Bloquean el primer cliente pago | No son código: se repasan en 2.24.7 |
+| [NV] de Windows: NATS, Caddy y PostgreSQL como servicios con cuenta virtual y sin `SeImpersonatePrivilege`; modo desatendido del instalador de PostgreSQL | Pueden cambiar 1.34x | Cada uno tiene plan B en design §19.10 (WinSW, zip + `pg_ctl register`); el humo de 1.34z los confirma |
+| El cargador inline con `strict-dynamic` rompe la hidratación de Next en algún motor | La consola no carga | E2E de 1.40 en tres motores; plan B `'self'` + hashes sin `unsafe-*`; Node como servicio solo como plan C (design §19.6) |
+| Instalador cerca de las 400 líneas (1.34x, 1.34z) | Excede el presupuesto | Ya está partido en dos; si crece, PostgreSQL sale de 1.34x a un slice propio |
+| Windows en español: nombres de grupos, reglas de firewall y subcategorías de auditoría localizados | Instalador o chequeo que fallan en el servidor del cliente | SID, `Name` de regla y GUID de `auditpol` siempre; Pester lo controla (1.34x.1, 1.34b.1) |
+| Humo completo en `windows-latest` lento o inestable (descargas, PostgreSQL) | CI ruidoso | Solo manual y nocturno; los PR corren Pester y `-ValidateOnly`; `-BinaryCache` con caché de Actions |
+| Export estático: sin rutas dinámicas con ID | Cambia la forma de las URLs de 1.38, 1.39 y 2.16 | Query string (`?id=`), anotado en cada slice |

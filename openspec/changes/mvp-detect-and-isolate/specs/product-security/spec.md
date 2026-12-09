@@ -234,17 +234,17 @@ En el MVP el agente MUST NOT descargar ni ejecutar binarios ordenados por el ser
 
 ### Requirement: Secretos del plano de control [E1]
 
-`SHIELD_MASTER_KEY`, las contraseñas de base y las claves de API MUST NOT estar en el repositorio ni en un `.env` plano en producción: MUST leerse de Docker secrets o de archivos con permisos restrictivos. La clave de la CA raíz MUST quedar fuera del servidor. La rotación MUST estar documentada y el respaldo de `deploy/secrets/` MUST estar cifrado y fuera del servidor.
+`SHIELD_MASTER_KEY`, las contraseñas de base y las claves de API MUST NOT estar en el repositorio, en variables de entorno ni en archivos de configuración en producción: MUST leerse por variables `*_FILE` de archivos con acceso restringido. En el despliegue de referencia (Windows Server) son archivos en `C:\ProgramData\Shield\secrets` con ACL por SID y sin herencia (ver `control-plane-deployment`, "Secretos del host con ACL restrictivas"); en la alternativa Linux, Docker secrets con modo `0400`. La clave de la CA raíz MUST quedar fuera del servidor. La rotación MUST estar documentada y el respaldo del directorio de secretos MUST estar cifrado y fuera del servidor.
 
 #### Scenario: Master key en variable de entorno
 
-- GIVEN un despliegue de producción con `SHIELD_MASTER_KEY` como variable de entorno
+- GIVEN un despliegue de producción con `SHIELD_MASTER_KEY` como variable de entorno o dentro del archivo de configuración del servicio
 - WHEN arranca `shieldd`
 - THEN no arranca y el mensaje indica usar el archivo secreto
 
 #### Scenario: Archivo secreto con permisos amplios
 
-- GIVEN el archivo de la master key legible por otros usuarios
+- GIVEN el archivo de la master key legible por otra cuenta (una ACE de más en Windows, modo de grupo u otros en Linux)
 - WHEN arranca `shieldd`
 - THEN no arranca y nombra el archivo
 
@@ -269,6 +269,50 @@ El despliegue MAY restringir `app.<dominio>` a una lista de redes (IP o VPN) con
 - GIVEN la restricción activa
 - WHEN un agente de un sitio cliente se enrola
 - THEN el enrolamiento funciona
+
+### Requirement: Canal autenticado entre el proxy y la API [E1]
+
+En Windows, loopback lo comparte cualquier proceso local, así que no es frontera de confianza. En el despliegue de referencia la API MUST aceptar solo conexiones TLS de Caddy autenticadas con su certificado de cliente (CA local del proxy) y MUST creer `X-Forwarded-For` y `X-Client-Cert-Sha256` solo por ese canal. Caddy MUST pisar `X-Client-Cert-Sha256` en `agents.<dominio>` y MUST borrarlo en `app.<dominio>`. En producción en Windows, `shieldd api` MUST NOT arrancar sin ese canal configurado.
+
+#### Scenario: Proceso local sin certificado
+
+- GIVEN un proceso local sin el certificado de cliente de Caddy
+- WHEN se conecta a la API en 127.0.0.1 con `X-Client-Cert-Sha256` y `X-Forwarded-For` inventados
+- THEN el handshake TLS falla y la solicitud no llega a ningún handler
+
+#### Scenario: Encabezado falsificado desde Internet
+
+- GIVEN un cliente de Internet que envía `X-Client-Cert-Sha256` a `app.<dominio>`
+- WHEN Caddy reenvía la solicitud a la API
+- THEN el encabezado llega borrado y la API no ve el valor del cliente
+
+#### Scenario: Canal sin configurar
+
+- GIVEN `SHIELD_ENV=production` en Windows sin los archivos del canal del proxy
+- WHEN arranca `shieldd api`
+- THEN no arranca y nombra la variable faltante
+
+### Requirement: Consola con CSP estricta sin runtime de servidor [E1]
+
+La consola MUST servirse con una Content-Security-Policy sin `unsafe-inline` ni `unsafe-eval`, donde los scripts se permiten solo por hashes SHA-256 calculados en el build más `strict-dynamic`, con `object-src 'none'`, `base-uri 'none'` y `frame-ancestors 'none'`. El build MUST fallar si una página exportada tiene un script inline sin hash, un manejador de eventos inline, una URL `javascript:` o un script de otro origen.
+
+#### Scenario: Script inyectado
+
+- GIVEN una página de la consola
+- WHEN un atacante logra insertar un `<script>` inline o un `<script src>` en el HTML
+- THEN el navegador no lo ejecuta y registra la violación
+
+#### Scenario: Manejador inline en el build
+
+- GIVEN un cambio que deja un atributo `onclick` en el HTML exportado
+- WHEN corre el build
+- THEN falla y nombra la página
+
+#### Scenario: Sin violaciones en uso normal
+
+- GIVEN la consola publicada
+- WHEN se recorre el login y las vistas de E1 en Chromium, Firefox y WebKit
+- THEN no hay ninguna violación de CSP
 
 ### Requirement: Desarrollo seguro en CI [E1]
 
