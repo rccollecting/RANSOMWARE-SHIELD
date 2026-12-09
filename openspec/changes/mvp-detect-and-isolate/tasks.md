@@ -261,12 +261,13 @@ Tests: `cd server && go test -tags=integration ./...`.
 ### PR 1.12 Tenants, usuarios, roles y sesiones (~390 líneas, depende de: 1.11, 1.9b)
 Meta: login con argon2id + TOTP, roles y sesiones revocables.
 Specs: `tenant-management` "Tenants, usuarios y roles" (alta, acción sin permiso), "Autenticación de usuarios" (usuario desactivado).
-- [ ] 1.12.1 Test primero: rol `viewer` recibe 403 al marcar `protegido`; usuario desactivado es rechazado en la siguiente solicitud
-- [ ] 1.12.2 Crear `server/internal/domain/authz.go` (roles `owner|approver|analyst|viewer`, `platform_admin`)
-- [ ] 1.12.3 Crear `server/internal/adapters/postgres/users.go` y `sessions` (argon2id, `totp_secret_enc` con la master key leída por `*_FILE`, 1.9b)
-- [ ] 1.12.4 Crear `server/internal/app/auth.go` y handlers `POST /api/v1/auth/login`, `/logout`, alta de usuario; `shieldd tenant create` para `platform_admin`
-- [ ] 1.12.5 Middleware: cookie `__Host-`, CSRF en mutaciones, expiración y revocación
+- [x] 1.12.1 Test primero: rol `viewer` recibe 403 al marcar `protegido`; usuario desactivado es rechazado en la siguiente solicitud
+- [x] 1.12.2 Crear `server/internal/domain/authz.go` (roles `owner|approver|analyst|viewer`, `platform_admin`)
+- [x] 1.12.3 Crear `server/internal/adapters/postgres/users.go` y `sessions` (argon2id, `totp_secret_enc` con la master key leída por `*_FILE`, 1.9b)
+- [x] 1.12.4 Crear `server/internal/app/auth.go` y handlers `POST /api/v1/auth/login`, `/logout`, alta de usuario; `shieldd tenant create` para `platform_admin`
+- [x] 1.12.5 Middleware: cookie `__Host-`, CSRF en mutaciones, expiración y revocación
 Tests: unit de authz y de middleware; integración de login contra Postgres.
+Nota: PR 1.12 se entregó en dos commits: (1/2) roles, RLS de tenants y almacén de usuarios auditado (1.12.2, 1.12.3 parcial); (2/2) login argon2id, sesiones revocables, middleware y CLI (1.12.1, 1.12.3 cifrado, 1.12.4, 1.12.5).
 
 ### PR 1.12b TOTP para todos los roles, bloqueo y re-autenticación (~370 líneas, depende de: 1.12, 1.11b)
 Meta: nadie entra sin TOTP, la fuerza bruta no sirve ni como DoS, y existe un step-up de TOTP para las acciones sensibles.

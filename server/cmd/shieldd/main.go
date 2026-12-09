@@ -15,6 +15,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 
+	"ransomware-shield/server/internal/adapters/postgres"
 	"ransomware-shield/server/internal/app"
 )
 
@@ -27,14 +28,14 @@ func main() {
 
 func run(args []string, getenv func(string) string) error {
 	if len(args) == 0 {
-		return errors.New("usage: shieldd api|ingest|worker|migrate|pki")
+		return errors.New("usage: shieldd api|ingest|worker|migrate|pki|tenant")
 	}
 	switch args[0] {
-	case "api", "migrate":
+	case "api", "migrate", "tenant":
 	case "ingest", "worker", "pki":
 		return fmt.Errorf("subcommand %q is not implemented yet", args[0])
 	default:
-		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki)", args[0])
+		return fmt.Errorf("unknown subcommand %q (want api|ingest|worker|migrate|pki|tenant)", args[0])
 	}
 
 	cfg, err := app.Load(getenv)
@@ -46,6 +47,9 @@ func run(args []string, getenv func(string) string) error {
 
 	if args[0] == "migrate" {
 		return app.Migrate(ctx, cfg.DB.DSN(cfg.DB.OwnerUser, cfg.DB.OwnerPassword), cfg.DB.AppPassword)
+	}
+	if args[0] == "tenant" {
+		return tenantCommand(ctx, cfg, args[1:])
 	}
 	return serve(ctx, cfg)
 }
@@ -67,7 +71,7 @@ func serve(ctx context.Context, cfg app.Config) error {
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           app.NewHandler(dbPinger{db}),
+		Handler:           routes(db),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -82,4 +86,16 @@ func serve(ctx context.Context, cfg app.Config) error {
 		defer cancel()
 		return srv.Shutdown(shutdown)
 	}
+}
+
+// sessionTTL is how long a login lasts before the user must authenticate again.
+const sessionTTL = 8 * time.Hour
+
+// routes serves health checks and the authenticated API under /api/.
+func routes(db *sql.DB) http.Handler {
+	root := http.NewServeMux()
+	auth := &app.Auth{Store: &postgres.AuthStore{DB: db}, Now: time.Now, TTL: sessionTTL}
+	auth.Routes(root)
+	root.Handle("/", app.NewHandler(dbPinger{db}))
+	return root
 }
