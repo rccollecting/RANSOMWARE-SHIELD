@@ -38,7 +38,14 @@ paths:
     post:
       tags: [console]
       operationId: login
-      summary: Password plus TOTP login (web)
+      summary: Password plus TOTP login (web). Sets the __Host-session cookie.
+      description: >
+        The session token travels only in the HttpOnly cookie; the body carries the CSRF token that
+        every later state-changing call must echo in X-CSRF-Token. A user without TOTP gets a
+        restricted session (totp_enrollment_required true) that may only call /auth/totp/enroll,
+        /auth/totp/confirm and /auth/logout. Unknown email, wrong password, wrong code, locked and
+        disabled accounts all answer the same 401 (no enumeration); a locked account is therefore
+        not distinguishable from bad credentials. 429 is the per-IP attempt limit.
       security: []
       requestBody:
         required: true
@@ -48,12 +55,142 @@ paths:
       responses:
         '200':
           description: Session created
+          headers:
+            Set-Cookie:
+              description: __Host-session=<token>; Secure; HttpOnly; SameSite=Strict; Path=/
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoginResponse' }
-        '401': { $ref: '#/components/responses/Error' }
-        '423': { $ref: '#/components/responses/Error' }
-        '429': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401':
+          description: >
+            Invalid credentials (text/plain), or a JSON body {"error":"totp_required"} when the
+            account has TOTP enrolled and totp_code was empty.
+          content:
+            text/plain:
+              schema: { type: string }
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthError' }
+        '429': { $ref: '#/components/responses/PlainError' }
+  /auth/logout:
+    post:
+      tags: [console]
+      operationId: logout
+      summary: Revoke the current session and clear the cookie
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '204': { description: Logged out }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+  /auth/totp/enroll:
+    post:
+      tags: [console]
+      operationId: enrollTotp
+      summary: Start TOTP enrollment (allowed on a restricted session)
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Secret and otpauth URI to render as a QR locally
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpEnrollment' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '409': { $ref: '#/components/responses/PlainError' }
+  /auth/totp/confirm:
+    post:
+      tags: [console]
+      operationId: confirmTotp
+      summary: Confirm TOTP enrollment with a first code (allowed on a restricted session)
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TotpConfirmRequest' }
+      responses:
+        '204': { description: Enrolled; the session is no longer restricted }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '409': { $ref: '#/components/responses/PlainError' }
+  /users:
+    post:
+      tags: [console]
+      operationId: createUser
+      summary: Create a user (owner only; platform_admin is never created here)
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedUser' }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '409': { $ref: '#/components/responses/PlainError' }
+  /users/{id}/disable:
+    post:
+      tags: [console]
+      operationId: disableUser
+      summary: Disable a user (owner only, TOTP step-up)
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StepUpRequest' }
+      responses:
+        '204': { description: Disabled }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '404': { $ref: '#/components/responses/PlainError' }
+  /users/{id}/unlock:
+    post:
+      tags: [console]
+      operationId: unlockUser
+      summary: Clear the lockout of a user (owner only, no step-up)
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+        - { $ref: '#/components/parameters/UserId' }
+      responses:
+        '204': { description: Unlocked }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '404': { $ref: '#/components/responses/PlainError' }
+  /users/{id}/reset-totp:
+    post:
+      tags: [console]
+      operationId: resetUserTotp
+      summary: Reset the TOTP of another user (owner only, TOTP step-up; never your own)
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StepUpRequest' }
+      responses:
+        '204': { description: TOTP reset }
+        '400': { $ref: '#/components/responses/PlainError' }
+        '401': { $ref: '#/components/responses/PlainError' }
+        '403': { $ref: '#/components/responses/PlainError' }
+        '404': { $ref: '#/components/responses/PlainError' }
   /hosts:
     get:
       tags: [console]
@@ -201,9 +338,27 @@ paths:
 components:
   securitySchemes:
     session:
-      type: http
-      scheme: bearer
+      type: apiKey
+      in: cookie
+      name: __Host-session
+  parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: csrf_token returned by login; required on every state-changing call (403 otherwise).
+      schema: { type: string }
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
   responses:
+    PlainError:
+      description: Error (text/plain message, e.g. "unauthorized", "forbidden", "too many attempts")
+      content:
+        text/plain:
+          schema: { type: string }
     Error:
       description: Error
       content:
@@ -391,7 +546,7 @@ components:
         rejected, and a path in a user-writable location is rejected always. A signer needs a path.
       properties:
         sha256: { type: string, description: 64 hex characters }
-        signer: { type: string, description: Verified code signer, never a wildcard }
+        signer: { type: string, description: 'Verified code signer, never a wildcard' }
         path: { type: string }
     AgentEvent:
       type: object
@@ -459,20 +614,60 @@ components:
         tenant_id: { type: string }
         tenant_kid: { type: string, description: Key id of tenant_pubkey in envelope signatures }
         policy: { $ref: '#/components/schemas/SignedEnvelope' }
-        breakglass_secret: { type: string, format: byte, description: Per-host break-glass secret, delivered once }
+        breakglass_secret: { type: string, format: byte, description: 'Per-host break-glass secret, delivered once' }
+    Role:
+      type: string
+      enum: [viewer, analyst, approver, owner, platform_admin]
     LoginRequest:
       type: object
-      required: [email, password, totp]
+      required: [email, password]
       properties:
         email: { type: string }
         password: { type: string, format: password }
-        totp: { type: string }
+        totp_code: { type: string, description: Required once the account has TOTP enrolled }
     LoginResponse:
       type: object
-      required: [token, expires_at]
+      required: [csrf_token, role, totp_enrollment_required]
       properties:
-        token: { type: string }
-        expires_at: { type: string, format: date-time }
+        csrf_token: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        totp_enrollment_required: { type: boolean }
+    AuthError:
+      type: object
+      description: JSON error of the auth layer (distinct from the text/plain errors).
+      required: [error]
+      properties:
+        error: { type: string, enum: [totp_required, totp_enrollment_required] }
+    TotpEnrollment:
+      type: object
+      required: [secret, uri]
+      properties:
+        secret: { type: string, description: Base32 secret }
+        uri: { type: string, description: otpauth:// URI }
+    TotpConfirmRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+    StepUpRequest:
+      type: object
+      required: [totp_code]
+      properties:
+        totp_code: { type: string, description: 'Fresh TOTP code, never used before' }
+    CreateUserRequest:
+      type: object
+      required: [email, password, role]
+      properties:
+        email: { type: string }
+        password: { type: string, format: password, minLength: 12 }
+        role:
+          type: string
+          enum: [viewer, analyst, approver, owner]
+    CreatedUser:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
     Host:
       type: object
       required: [id, hostname, level, score, connected, mode, protected]

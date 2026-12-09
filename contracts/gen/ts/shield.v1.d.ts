@@ -30,8 +30,130 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Password plus TOTP login (web) */
+        /**
+         * Password plus TOTP login (web). Sets the __Host-session cookie.
+         * @description The session token travels only in the HttpOnly cookie; the body carries the CSRF token that every later state-changing call must echo in X-CSRF-Token. A user without TOTP gets a restricted session (totp_enrollment_required true) that may only call /auth/totp/enroll, /auth/totp/confirm and /auth/logout. Unknown email, wrong password, wrong code, locked and disabled accounts all answer the same 401 (no enumeration); a locked account is therefore not distinguishable from bad credentials. 429 is the per-IP attempt limit.
+         */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke the current session and clear the cookie */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/totp/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start TOTP enrollment (allowed on a restricted session) */
+        post: operations["enrollTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm TOTP enrollment with a first code (allowed on a restricted session) */
+        post: operations["confirmTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a user (owner only; platform_admin is never created here) */
+        post: operations["createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a user (owner only, TOTP step-up) */
+        post: operations["disableUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the lockout of a user (owner only, no step-up) */
+        post: operations["unlockUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/reset-totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset the TOTP of another user (owner only, TOTP step-up; never your own) */
+        post: operations["resetUserTotp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -324,7 +446,7 @@ export interface components {
         PolicyAllowEntry: {
             /** @description 64 hex characters */
             sha256?: string;
-            /** @description Verified code signer */
+            /** @description Verified code signer, never a wildcard */
             signer?: string;
             path?: string;
         };
@@ -390,20 +512,51 @@ export interface components {
             policy: components["schemas"]["SignedEnvelope"];
             /**
              * Format: byte
-             * @description Per-host break-glass secret
+             * @description Per-host break-glass secret, delivered once
              */
             breakglass_secret: string;
         };
+        /** @enum {string} */
+        Role: "viewer" | "analyst" | "approver" | "owner" | "platform_admin";
         LoginRequest: {
             email: string;
             /** Format: password */
             password: string;
-            totp: string;
+            /** @description Required once the account has TOTP enrolled */
+            totp_code?: string;
         };
         LoginResponse: {
-            token: string;
-            /** Format: date-time */
-            expires_at: string;
+            csrf_token: string;
+            role: components["schemas"]["Role"];
+            totp_enrollment_required: boolean;
+        };
+        /** @description JSON error of the auth layer (distinct from the text/plain errors). */
+        AuthError: {
+            /** @enum {string} */
+            error: "totp_required" | "totp_enrollment_required";
+        };
+        TotpEnrollment: {
+            /** @description Base32 secret */
+            secret: string;
+            /** @description otpauth:// URI */
+            uri: string;
+        };
+        TotpConfirmRequest: {
+            code: string;
+        };
+        StepUpRequest: {
+            /** @description Fresh TOTP code, never used before */
+            totp_code: string;
+        };
+        CreateUserRequest: {
+            email: string;
+            /** Format: password */
+            password: string;
+            /** @enum {string} */
+            role: "viewer" | "analyst" | "approver" | "owner";
+        };
+        CreatedUser: {
+            id: string;
         };
         Host: {
             id: string;
@@ -443,6 +596,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Error (text/plain message, e.g. "unauthorized", "forbidden", "too many attempts") */
+        PlainError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "text/plain": string;
+            };
+        };
         /** @description Error */
         Error: {
             headers: {
@@ -453,7 +615,11 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+        CsrfToken: string;
+        UserId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -506,15 +672,223 @@ export interface operations {
             /** @description Session created */
             200: {
                 headers: {
+                    /** @description __Host-session=<token>; Secure; HttpOnly; SameSite=Strict; Path=/ */
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
-            401: components["responses"]["Error"];
-            423: components["responses"]["Error"];
-            429: components["responses"]["Error"];
+            400: components["responses"]["PlainError"];
+            /** @description Invalid credentials (text/plain), or a JSON body {"error":"totp_required"} when the account has TOTP enrolled and totp_code was empty. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "application/json": components["schemas"]["AuthError"];
+                };
+            };
+            429: components["responses"]["PlainError"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Logged out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+        };
+    };
+    enrollTotp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Secret and otpauth URI to render as a QR locally */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnrollment"];
+                };
+            };
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            409: components["responses"]["PlainError"];
+        };
+    };
+    confirmTotp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Enrolled; the session is no longer restricted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["PlainError"];
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            409: components["responses"]["PlainError"];
+        };
+    };
+    createUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedUser"];
+                };
+            };
+            400: components["responses"]["PlainError"];
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            409: components["responses"]["PlainError"];
+        };
+    };
+    disableUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Disabled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["PlainError"];
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            404: components["responses"]["PlainError"];
+        };
+    };
+    unlockUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlocked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            404: components["responses"]["PlainError"];
+        };
+    };
+    resetUserTotp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description csrf_token returned by login; required on every state-changing call (403 otherwise). */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description TOTP reset */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["PlainError"];
+            401: components["responses"]["PlainError"];
+            403: components["responses"]["PlainError"];
+            404: components["responses"]["PlainError"];
         };
     };
     listHosts: {

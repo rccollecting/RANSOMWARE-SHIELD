@@ -100,6 +100,48 @@ func (e AuditEventKind) Valid() bool {
 	}
 }
 
+// Defines values for AuthErrorError.
+const (
+	TotpEnrollmentRequired AuthErrorError = "totp_enrollment_required"
+	TotpRequired           AuthErrorError = "totp_required"
+)
+
+// Valid indicates whether the value is a known member of the AuthErrorError enum.
+func (e AuthErrorError) Valid() bool {
+	switch e {
+	case TotpEnrollmentRequired:
+		return true
+	case TotpRequired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateUserRequestRole.
+const (
+	CreateUserRequestRoleAnalyst  CreateUserRequestRole = "analyst"
+	CreateUserRequestRoleApprover CreateUserRequestRole = "approver"
+	CreateUserRequestRoleOwner    CreateUserRequestRole = "owner"
+	CreateUserRequestRoleViewer   CreateUserRequestRole = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the CreateUserRequestRole enum.
+func (e CreateUserRequestRole) Valid() bool {
+	switch e {
+	case CreateUserRequestRoleAnalyst:
+		return true
+	case CreateUserRequestRoleApprover:
+		return true
+	case CreateUserRequestRoleOwner:
+		return true
+	case CreateUserRequestRoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EnvelopePayloadKind.
 const (
 	EnvelopePayloadKindCommand    EnvelopePayloadKind = "command"
@@ -193,6 +235,33 @@ func (e Mode) Valid() bool {
 	}
 }
 
+// Defines values for Role.
+const (
+	RoleAnalyst       Role = "analyst"
+	RoleApprover      Role = "approver"
+	RoleOwner         Role = "owner"
+	RolePlatformAdmin Role = "platform_admin"
+	RoleViewer        Role = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the Role enum.
+func (e Role) Valid() bool {
+	switch e {
+	case RoleAnalyst:
+		return true
+	case RoleApprover:
+		return true
+	case RoleOwner:
+		return true
+	case RolePlatformAdmin:
+		return true
+	case RoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
 // AgentEvent Envelope of an agent event published to evt.<agent>.*. Dedup key is id (Nats-Msg-Id).
 type AgentEvent struct {
 	AgentId string `json:"agent_id"`
@@ -242,6 +311,29 @@ type AuditEvent struct {
 // AuditEventKind defines model for AuditEvent.Kind.
 type AuditEventKind string
 
+// AuthError JSON error of the auth layer (distinct from the text/plain errors).
+type AuthError struct {
+	Error AuthErrorError `json:"error"`
+}
+
+// AuthErrorError defines model for AuthError.Error.
+type AuthErrorError string
+
+// CreateUserRequest defines model for CreateUserRequest.
+type CreateUserRequest struct {
+	Email    string                `json:"email"`
+	Password string                `json:"password"`
+	Role     CreateUserRequestRole `json:"role"`
+}
+
+// CreateUserRequestRole defines model for CreateUserRequest.Role.
+type CreateUserRequestRole string
+
+// CreatedUser defines model for CreatedUser.
+type CreatedUser struct {
+	Id string `json:"id"`
+}
+
 // Decision defines model for Decision.
 type Decision struct {
 	// Actions Actions taken, or "would" actions in shadow mode
@@ -273,7 +365,7 @@ type EnrollResponse struct {
 	AgentId   string `json:"agent_id"`
 	AgentsUrl string `json:"agents_url"`
 
-	// BreakglassSecret Per-host break-glass secret
+	// BreakglassSecret Per-host break-glass secret, delivered once
 	BreakglassSecret []byte `json:"breakglass_secret"`
 
 	// CaChain PEM chain that issued cert
@@ -376,13 +468,16 @@ type Level string
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
-	Totp     string `json:"totp"`
+
+	// TotpCode Required once the account has TOTP enrolled
+	TotpCode *string `json:"totp_code,omitempty"`
 }
 
 // LoginResponse defines model for LoginResponse.
 type LoginResponse struct {
-	ExpiresAt time.Time `json:"expires_at"`
-	Token     string    `json:"token"`
+	CsrfToken              string `json:"csrf_token"`
+	Role                   Role   `json:"role"`
+	TotpEnrollmentRequired bool   `json:"totp_enrollment_required"`
 }
 
 // Mode defines model for Mode.
@@ -422,7 +517,7 @@ type PolicyAllowEntry struct {
 	// Sha256 64 hex characters
 	Sha256 *string `json:"sha256,omitempty"`
 
-	// Signer Verified code signer
+	// Signer Verified code signer, never a wildcard
 	Signer *string `json:"signer,omitempty"`
 }
 
@@ -431,6 +526,9 @@ type PolicyDecay struct {
 	HalfLifeSeconds int `json:"half_life_seconds"`
 	WindowSeconds   int `json:"window_seconds"`
 }
+
+// Role defines model for Role.
+type Role string
 
 // SensorStatus defines model for SensorStatus.
 type SensorStatus struct {
@@ -468,11 +566,55 @@ type SignedEnvelope struct {
 	Sigs    []Signature `json:"sigs"`
 }
 
+// StepUpRequest defines model for StepUpRequest.
+type StepUpRequest struct {
+	// TotpCode Fresh TOTP code, never used before
+	TotpCode string `json:"totp_code"`
+}
+
 // Thresholds defines model for Thresholds.
 type Thresholds struct {
 	Critical int `json:"critical"`
 	High     int `json:"high"`
 	Medium   int `json:"medium"`
+}
+
+// TotpConfirmRequest defines model for TotpConfirmRequest.
+type TotpConfirmRequest struct {
+	Code string `json:"code"`
+}
+
+// TotpEnrollment defines model for TotpEnrollment.
+type TotpEnrollment struct {
+	// Secret Base32 secret
+	Secret string `json:"secret"`
+
+	// Uri otpauth:// URI
+	Uri string `json:"uri"`
+}
+
+// CsrfToken defines model for CsrfToken.
+type CsrfToken = string
+
+// UserId defines model for UserId.
+type UserId = string
+
+// LogoutParams defines parameters for Logout.
+type LogoutParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ConfirmTotpParams defines parameters for ConfirmTotp.
+type ConfirmTotpParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// EnrollTotpParams defines parameters for EnrollTotp.
+type EnrollTotpParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
 // SetHostProtectedJSONBody defines body for SetHostProtected for application/json ContentType.
@@ -485,6 +627,30 @@ type ListIncidentsParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
 }
 
+// CreateUserParams defines parameters for CreateUser.
+type CreateUserParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DisableUserParams defines parameters for DisableUser.
+type DisableUserParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ResetUserTotpParams defines parameters for ResetUserTotp.
+type ResetUserTotpParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// UnlockUserParams defines parameters for UnlockUser.
+type UnlockUserParams struct {
+	// XCSRFToken csrf_token returned by login; required on every state-changing call (403 otherwise).
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // EnrollAgentJSONRequestBody defines body for EnrollAgent for application/json ContentType.
 type EnrollAgentJSONRequestBody = EnrollRequest
 
@@ -494,8 +660,20 @@ type CreateAllowlistEntryJSONRequestBody = AllowlistEntry
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// ConfirmTotpJSONRequestBody defines body for ConfirmTotp for application/json ContentType.
+type ConfirmTotpJSONRequestBody = TotpConfirmRequest
+
 // SetHostProtectedJSONRequestBody defines body for SetHostProtected for application/json ContentType.
 type SetHostProtectedJSONRequestBody SetHostProtectedJSONBody
 
 // ProposePolicyJSONRequestBody defines body for ProposePolicy for application/json ContentType.
 type ProposePolicyJSONRequestBody = Policy
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = CreateUserRequest
+
+// DisableUserJSONRequestBody defines body for DisableUser for application/json ContentType.
+type DisableUserJSONRequestBody = StepUpRequest
+
+// ResetUserTotpJSONRequestBody defines body for ResetUserTotp for application/json ContentType.
+type ResetUserTotpJSONRequestBody = StepUpRequest
