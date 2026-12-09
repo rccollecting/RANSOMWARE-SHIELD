@@ -573,7 +573,7 @@ Specs: `control-plane-deployment` "Instalación limpia", "HTTP plano", "Secretos
 - [ ] 1.34.7 `shieldd healthcheck` (GET `/healthz` en `SHIELD_LISTEN_ADDR`; la imagen distroless no tiene shell ni curl) y `/healthz` también en `ingest` y `worker`
 - [ ] 1.34.8 `app.Load` exige `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`: `api`, `ingest` y `worker` no montan la contraseña del dueño de la base
 - [ ] 1.34.9 Generar en el bootstrap los archivos públicos de NATS en `deploy/nats/auth/` (JWT del operador y cuenta de sistema, `RenderServerFiles`)
-- [ ] 1.34.10 `output: 'standalone'` en `web/next.config.ts` para la imagen `web`
+- [x] 1.34.10 `output: 'standalone'` en `web/next.config.ts` para la imagen `web`
 - [ ] 1.34.12 Compose: montar `SHIELD_MASTER_KEY_PREVIOUS_FILE` solo durante una rotación y pasar `--root-export` en el flujo de `pki init` (la raíz sale del servidor, 1.13b)
 - [ ] 1.34.11 Validar la sintaxis del Caddyfile en CI (`caddy validate` con la imagen fijada por digest) y definir en el design el header `X-Client-Cert-Sha256`
 Tests: `down` y `up` conservan datos; HTTP plano redirige.
