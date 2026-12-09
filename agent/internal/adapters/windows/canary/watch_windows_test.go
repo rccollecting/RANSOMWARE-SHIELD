@@ -31,7 +31,7 @@ func TestDirWatcherSeesWriteRenameDeleteWithoutETW(t *testing.T) {
 	// Changes before the reader goroutine issues its first read are not
 	// reported (the hash check covers that gap); let it arm.
 	time.Sleep(150 * time.Millisecond)
-	f :=filepath.Join(dir, "!000_Budget.xlsx")
+	f := filepath.Join(dir, "!000_Budget.xlsx")
 	if err := os.WriteFile(f, []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}

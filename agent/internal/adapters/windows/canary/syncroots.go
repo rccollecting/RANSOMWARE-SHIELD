@@ -32,21 +32,29 @@ func (s *Sensor) syncRoots() []string {
 // retirement is saved as such before the file is deleted, so the deletion is
 // never mistaken for tampering by Handle, Verify or a restart in between.
 func (s *Sensor) retireSynced(roots []string) {
-	var doomed []string
+	var doomed []int
 	for i := range s.recs {
 		r := &s.recs[i]
-		if r.Retired || hasPrefixPath(r.Path, roots) {
-			r.Retired = true
-			doomed = append(doomed, r.Path)
+		if !r.Retired && !hasPrefixPath(r.Path, roots) {
+			continue
 		}
+		// Only a file that is still the recorded canary is retired; a
+		// replaced one may be user data and stays monitored.
+		if id, err := s.cfg.FS.Identity(r.Path); err == nil && !r.matches(id) {
+			r.Retired = false
+			continue
+		}
+		r.Retired = true
+		doomed = append(doomed, i)
 	}
 	if len(doomed) == 0 {
 		return
 	}
 	_ = s.saveLocked() // the retirement is durable before any file goes
-	for _, p := range doomed {
-		s.muteLocked(p)
-		_ = s.cfg.FS.Remove(p)
+	for _, i := range doomed {
+		if !s.removeIfMatches(s.recs[i]) {
+			s.recs[i].Retired = false // changed or undeletable since the check
+		}
 	}
 	kept := s.recs[:0]
 	for _, r := range s.recs {

@@ -160,7 +160,7 @@ func (s *Sensor) createAt(path, token string, gen int) (Record, error) {
 	_ = s.cfg.FS.MarkHidden(path)
 	id, err := s.cfg.FS.Identity(path)
 	if err != nil {
-		_ = s.cfg.FS.Remove(path)
+		// Identity unknown, so the file is never deleted blindly.
 		return Record{}, err
 	}
 	return Record{Path: path, Token: token, Size: id.Size, Hash: id.Hash, FileID: id.FileID, Gen: gen, Created: s.cfg.Now()}, nil
@@ -237,7 +237,7 @@ func (s *Sensor) Verify() []domain.Signal {
 			continue
 		}
 		id, err := s.cfg.FS.Identity(r.Path)
-		if err == nil && id.Hash == r.Hash && id.Size == r.Size && (id.FileID == 0 || r.FileID == 0 || id.FileID == r.FileID) {
+		if err == nil && r.matches(id) {
 			continue
 		}
 		r.Alerted = true
@@ -262,8 +262,9 @@ func (s *Sensor) Maintain() error {
 		}
 		switch _, err := s.cfg.FS.Identity(r.Path); {
 		case now.Sub(r.Created) >= rotateAfter:
-			s.muteLocked(r.Path)
-			_ = s.cfg.FS.Remove(r.Path)
+			if !s.removeIfMatches(r) {
+				continue // replaced: leave it; Verify reports canary_modified
+			}
 			if nr, reason := s.place(filepath.Dir(r.Path), r.Token, r.Gen+1); reason == "" {
 				s.recs[i] = nr
 			}
@@ -277,6 +278,27 @@ func (s *Sensor) Maintain() error {
 	}
 	s.deployLocked()
 	return s.saveLocked()
+}
+
+// removeIfMatches deletes the canary only when the file on disk is still the
+// one recorded (size, hash and, when known, file id). A file that is gone
+// counts as removed. Anything else may now be user data or attacker-replaced:
+// it is left alone and false is returned.
+func (s *Sensor) removeIfMatches(r Record) bool {
+	id, err := s.cfg.FS.Identity(r.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || !r.matches(id) {
+		return false
+	}
+	s.muteLocked(r.Path)
+	return s.cfg.FS.Remove(r.Path) == nil
+}
+
+// matches reports whether id is the identity this record was created with.
+func (r Record) matches(id Identity) bool {
+	return id.Hash == r.Hash && id.Size == r.Size && (id.FileID == 0 || r.FileID == 0 || id.FileID == r.FileID)
 }
 
 func (s *Sensor) saveLocked() error {
