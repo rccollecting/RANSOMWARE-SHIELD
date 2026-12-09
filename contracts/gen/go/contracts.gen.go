@@ -274,9 +274,12 @@ type AgentEvent struct {
 	Response *struct {
 		Result *AgentEventResponseResult `json:"result,omitempty"`
 	} `json:"response,omitempty"`
-	Signals *[]Signal      `json:"signals,omitempty"`
-	Ts      time.Time      `json:"ts"`
-	Type    AgentEventType `json:"type"`
+	Signals *[]Signal `json:"signals,omitempty"`
+
+	// TenantId Claimed tenant. Never trusted; the tenant comes from the NATS account and a mismatch is rejected and audited.
+	TenantId *string        `json:"tenant_id,omitempty"`
+	Ts       time.Time      `json:"ts"`
+	Type     AgentEventType `json:"type"`
 }
 
 // AgentEventResponseResult defines model for AgentEvent.Response.Result.

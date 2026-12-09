@@ -458,6 +458,8 @@ export interface components {
             /** Format: date-time */
             ts: string;
             agent_id: string;
+            /** @description Claimed tenant. Never trusted; the tenant comes from the NATS account and a mismatch is rejected and audited. */
+            tenant_id?: string;
             signals?: components["schemas"]["Signal"][];
             decision?: components["schemas"]["Decision"];
             response?: {

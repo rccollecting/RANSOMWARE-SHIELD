@@ -11,6 +11,7 @@ require (
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	golang.org/x/crypto v0.58.0
+	ransomware-shield/contracts/gen/go v0.0.0
 )
 
 require (
@@ -71,3 +72,5 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
+
+replace ransomware-shield/contracts/gen/go => ../contracts/gen/go

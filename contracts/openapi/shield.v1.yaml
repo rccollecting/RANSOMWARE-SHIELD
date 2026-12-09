@@ -571,6 +571,7 @@ components:
         type: { type: string, enum: [signal, decision, response, audit] }
         ts: { type: string, format: date-time }
         agent_id: { type: string }
+        tenant_id: { type: string, description: "Claimed tenant. Never trusted; the tenant comes from the NATS account and a mismatch is rejected and audited." }
         signals:
           type: array
           items: { $ref: '#/components/schemas/Signal' }
