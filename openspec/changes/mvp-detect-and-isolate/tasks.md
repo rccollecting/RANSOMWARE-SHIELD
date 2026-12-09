@@ -613,12 +613,18 @@ Tests: los de arriba, en ubuntu.
 ### PR 1.37 Web base: auth, layout, cliente de API (~390 líneas, depende de: 1.2, 1.12b)
 Meta: Next.js (App Router, TS) en español con login.
 Specs: `web-console` "Idioma"; `tenant-management` "Autenticación de usuarios".
-- [ ] 1.37.1 Crear `web/` con Next.js, cliente tipado desde `contracts/gen/ts`, mismo origen (`/api/*`)
-- [ ] 1.37.2 Pantalla de login con TOTP, enrolamiento obligatorio de TOTP en el primer login (todos los roles), `layout` y navegación en español, manejo de sesión vencida y de cuenta bloqueada
-- [ ] 1.37.3 Config de Vitest + Testing Library, ESLint y typecheck
-- [ ] 1.37.4 Mock del OpenAPI para tests
-- [ ] 1.37.5 Test: textos en español en la pantalla de login y el layout
+- [x] 1.37.1 Crear `web/` con Next.js, cliente tipado desde `contracts/gen/ts`, mismo origen (`/api/*`)
+- [x] 1.37.2 Pantalla de login con TOTP, enrolamiento obligatorio de TOTP en el primer login (todos los roles), `layout` y navegación en español, manejo de sesión vencida y de cuenta bloqueada
+- [x] 1.37.3 Config de Vitest + Testing Library, ESLint y typecheck
+- [x] 1.37.4 Mock del OpenAPI para tests (fake de `fetch` tipado desde el contrato, sin MSW)
+- [x] 1.37.5 Test: textos en español en la pantalla de login y el layout
+- [ ] 1.37.6 Agregar `GET /api/v1/auth/session` (rol, token CSRF, estado de TOTP) en el servidor y en el contrato; hoy la web guarda el token CSRF y el rol en `sessionStorage` y recargar la página pide login de nuevo
 Tests: `pnpm --filter web test`; CI ubuntu.
+Notas:
+- Cuenta bloqueada, deshabilitada o con credenciales malas devuelven el mismo 401 a propósito (no revela cuentas); la web no puede distinguirlas y el mensaje menciona el bloqueo.
+- CSP con nonce por request y `strict-dynamic` en `src/proxy.ts`, sin `unsafe-eval` en producción; verificada solo con tests unitarios hasta que haya un render real (1.40).
+- `eslint` queda en 9.39.5 (fin de vida) porque `eslint-config-next` 16.5.1 no acepta 10; es solo de desarrollo, revisar cuando `eslint-config-next` lo soporte.
+- Los endpoints que mutan y ya están en el contrato (allowlist, hosts protegidos, políticas, tokens de enrolamiento) todavía no declaran el header CSRF: declararlo al implementarlos (1.15, 1.19, 1.20).
 
 ### PR 1.38 Web: hosts (~380 líneas, depende de: 1.19, 1.20b, 1.37)
 Meta: lista, detalle, `protegido`, estado de conexión.
