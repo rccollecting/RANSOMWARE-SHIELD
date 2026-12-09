@@ -1,6 +1,6 @@
 //go:build integration
 
-package natsx
+package natsx_test
 
 import (
 	"encoding/json"
@@ -8,10 +8,12 @@ import (
 	"time"
 
 	contracts "ransomware-shield/contracts/gen/go"
+	"ransomware-shield/server/internal/adapters/natsx"
 	"ransomware-shield/server/internal/adapters/pki"
 	"ransomware-shield/server/internal/adapters/postgres"
 	"ransomware-shield/server/internal/app"
 	"ransomware-shield/server/internal/testutil"
+	"ransomware-shield/server/internal/testutil/natsfab"
 )
 
 func signedPolicy(t *testing.T, tenant string, seq int64) []byte {
@@ -46,12 +48,12 @@ func payloadTenant(t *testing.T, envelope []byte) string {
 
 func TestRespondersAnswerHeartbeatAndPolicyPerTenant(t *testing.T) {
 	owner, appdb := testutil.MigratedDB(t)
-	f := startFabric(t)
+	f := natsfab.Start(t)
 	type tenantRig struct {
 		id, host string
-		agent    *client
+		agent    *natsfab.Client
 	}
-	mk := func(name string, acc *Account) *tenantRig {
+	mk := func(name string, acc *natsx.Account) *tenantRig {
 		r := &tenantRig{}
 		if err := owner.QueryRow(`INSERT INTO tenants (name) VALUES ($1) RETURNING id::text`, name).Scan(&r.id); err != nil {
 			t.Fatal(err)
@@ -62,9 +64,9 @@ func TestRespondersAnswerHeartbeatAndPolicyPerTenant(t *testing.T) {
 		if _, err := owner.Exec(`INSERT INTO policies (tenant_id, version, body, signature) VALUES ($1, 2, '{"killswitch_epoch": 3}', $2)`, r.id, signedPolicy(t, r.id, 2)); err != nil {
 			t.Fatal(err)
 		}
-		svc := f.service(t, acc)
-		resp := &Responder{
-			Conn: svc.nc, Tenant: r.id,
+		svc := f.Service(t, acc)
+		resp := &natsx.Responder{
+			Conn: svc.NC, Tenant: r.id,
 			Heartbeats: &app.Heartbeats{Store: &postgres.ControlStore{DB: appdb}, Now: time.Now, ServerIPs: []string{"203.0.113.10"}},
 			Policy:     &app.PolicyServer{Store: &postgres.ControlStore{DB: appdb}},
 		}
@@ -73,16 +75,16 @@ func TestRespondersAnswerHeartbeatAndPolicyPerTenant(t *testing.T) {
 		}
 		t.Cleanup(resp.Close)
 		var err error
-		if r.agent, err = f.agent(t, acc, r.host, time.Now(), time.Hour); err != nil {
+		if r.agent, err = f.Agent(t, acc, r.host, time.Now(), time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
-	a, b := mk("a", f.accA), mk("b", f.accB)
+	a, b := mk("a", f.AccA), mk("b", f.AccB)
 
 	t.Run("policy get returns the signed envelope of the agent's own tenant", func(t *testing.T) {
 		for _, r := range []*tenantRig{a, b} {
-			m, err := r.agent.nc.Request("rpc.policy.get", nil, deliverIn)
+			m, err := r.agent.NC.Request("rpc.policy.get", nil, natsfab.DeliverIn)
 			if err != nil {
 				t.Fatalf("rpc.policy.get: %v", err)
 			}
@@ -94,7 +96,7 @@ func TestRespondersAnswerHeartbeatAndPolicyPerTenant(t *testing.T) {
 
 	t.Run("heartbeat replies with server state and records the applied version", func(t *testing.T) {
 		body, _ := json.Marshal(contracts.Heartbeat{AgentVersion: "1.0.0", PolicyVersion: 2, Sensors: []contracts.SensorStatus{{Name: "fs", Ok: true}}})
-		m, err := a.agent.nc.Request("hb."+a.host, body, deliverIn)
+		m, err := a.agent.NC.Request("hb."+a.host, body, natsfab.DeliverIn)
 		if err != nil {
 			t.Fatalf("heartbeat: %v", err)
 		}
@@ -115,15 +117,14 @@ func TestRespondersAnswerHeartbeatAndPolicyPerTenant(t *testing.T) {
 	})
 
 	t.Run("heartbeat of an agent that is not a host is refused", func(t *testing.T) {
-		stranger, err := f.agent(t, f.accA, "99999999-9999-4999-8999-999999999999", time.Now(), time.Hour)
+		stranger, err := f.Agent(t, f.AccA, "99999999-9999-4999-8999-999999999999", time.Now(), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := stranger.nc.Request("hb.99999999-9999-4999-8999-999999999999", []byte(`{"agent_version":"1","policy_version":1,"killswitch_epoch":0,"sensors":[]}`), deliverIn)
+		m, err := stranger.NC.Request("hb.99999999-9999-4999-8999-999999999999", []byte(`{"agent_version":"1","policy_version":1,"killswitch_epoch":0,"sensors":[]}`), natsfab.DeliverIn)
 		var e contracts.Error
 		if err != nil || json.Unmarshal(m.Data, &e) != nil || e.Code != "unknown_agent" {
 			t.Fatalf("reply = %v err=%v, want unknown_agent", m, err)
 		}
 	})
 }
-

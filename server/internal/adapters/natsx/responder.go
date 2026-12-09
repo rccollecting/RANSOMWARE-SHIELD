@@ -5,9 +5,17 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
-
-	"ransomware-shield/server/internal/app"
 )
+
+// HeartbeatHandler turns a heartbeat request into the reply bytes.
+type HeartbeatHandler interface {
+	Handle(ctx context.Context, tenant, subject string, data []byte) []byte
+}
+
+// PolicyHandler turns an rpc.policy.get request into the reply bytes.
+type PolicyHandler interface {
+	Handle(ctx context.Context, tenant string) []byte
+}
 
 // Request subjects answered by the control plane. Agents may publish exactly
 // these (see IssueAgentUser).
@@ -25,8 +33,8 @@ const (
 type Responder struct {
 	Conn       *nats.Conn
 	Tenant     string
-	Heartbeats *app.Heartbeats
-	Policy     *app.PolicyServer
+	Heartbeats HeartbeatHandler
+	Policy     PolicyHandler
 
 	subs []*nats.Subscription
 }

@@ -1,6 +1,6 @@
 //go:build integration
 
-package natsx
+package natsx_test
 
 import (
 	"context"
@@ -14,10 +14,12 @@ import (
 	"github.com/nats-io/nats.go"
 
 	contracts "ransomware-shield/contracts/gen/go"
+	"ransomware-shield/server/internal/adapters/natsx"
 	"ransomware-shield/server/internal/adapters/postgres"
 	"ransomware-shield/server/internal/app"
 	"ransomware-shield/server/internal/domain"
 	"ransomware-shield/server/internal/testutil"
+	"ransomware-shield/server/internal/testutil/natsfab"
 )
 
 // flakyStore fails the first N SaveEvent calls like a database that is down,
@@ -62,11 +64,11 @@ func scalar(t *testing.T, db *sql.DB, tenant, q string) int {
 }
 
 type ingestRig struct {
-	f      *fabric
+	f      *natsfab.Fabric
 	tenant string
 	host   string
 	db     *sql.DB
-	agent  *client
+	agent  *natsfab.Client
 	in     *app.Ingest
 }
 
@@ -75,7 +77,7 @@ type ingestRig struct {
 func startIngest(t *testing.T, maxDeliver int, wrap func(app.IngestStore) app.IngestStore) *ingestRig {
 	t.Helper()
 	owner, appdb := testutil.MigratedDB(t)
-	r := &ingestRig{f: startFabric(t), db: appdb}
+	r := &ingestRig{f: natsfab.Start(t), db: appdb}
 	if err := owner.QueryRow(`INSERT INTO tenants (name) VALUES ('a') RETURNING id::text`).Scan(&r.tenant); err != nil {
 		t.Fatal(err)
 	}
@@ -88,23 +90,23 @@ func startIngest(t *testing.T, maxDeliver int, wrap func(app.IngestStore) app.In
 	}
 	r.in = &app.Ingest{Store: store}
 
-	svc := r.f.service(t, r.f.accA)
-	js, err := svc.nc.JetStream()
+	svc := r.f.Service(t, r.f.AccA)
+	js, err := svc.NC.JetStream()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureEventsStream(js); err != nil {
+	if err := natsx.EnsureEventsStream(js); err != nil {
 		t.Fatalf("ensure stream: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	runner := &IngestRunner{
-		Conn: svc.nc, Tenant: r.tenant, Handler: r.in, MaxDeliver: maxDeliver,
+	runner := &natsx.IngestRunner{
+		Conn: svc.NC, Tenant: r.tenant, Handler: r.in, MaxDeliver: maxDeliver,
 		Delay: func(int) time.Duration { return 100 * time.Millisecond },
 	}
 	go func() { _ = runner.Run(ctx) }()
 
-	r.agent, err = r.f.agent(t, r.f.accA, r.host, time.Now(), time.Hour)
+	r.agent, err = r.f.Agent(t, r.f.AccA, r.host, time.Now(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,10 +119,10 @@ func (r *ingestRig) publish(t *testing.T, msgID string, ev map[string]any) {
 	m := nats.NewMsg("evt." + r.host + ".signal")
 	m.Data = data
 	m.Header.Set(nats.MsgIdHdr, msgID)
-	if err := r.agent.nc.PublishMsg(m); err != nil {
+	if err := r.agent.NC.PublishMsg(m); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.agent.nc.Flush(); err != nil {
+	if err := r.agent.NC.Flush(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -146,7 +148,7 @@ func TestIngestEndToEndDedupe(t *testing.T) {
 	r.publish(t, evB, r.signal(evB, nil))
 	eventually(t, "both events stored", func() bool { return scalar(t, r.db, r.tenant, `SELECT count(*) FROM signals`) == 2 })
 	eventually(t, "redelivery counted", func() bool { return r.in.Stats().Duplicates == 1 })
-	time.Sleep(settle)
+	time.Sleep(natsfab.Settle)
 	if got := scalar(t, r.db, r.tenant, `SELECT count(*) FROM signals`); got != 2 {
 		t.Errorf("signals = %d, want 2 (one per event)", got)
 	}
@@ -209,13 +211,13 @@ func TestIngestEndToEndPoisonGoesToAuditedDeadLetter(t *testing.T) {
 }
 
 func TestIngestStreamKeepsEventsWhileTheConsumerIsDown(t *testing.T) {
-	f := startFabric(t)
-	svc := f.service(t, f.accA)
-	js, _ := svc.nc.JetStream()
-	if err := EnsureEventsStream(js); err != nil {
+	f := natsfab.Start(t)
+	svc := f.Service(t, f.AccA)
+	js, _ := svc.NC.JetStream()
+	if err := natsx.EnsureEventsStream(js); err != nil {
 		t.Fatalf("ensure stream: %v", err)
 	}
-	si, err := js.StreamInfo(EventsStream)
+	si, err := js.StreamInfo(natsx.EventsStream)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,19 +225,19 @@ func TestIngestStreamKeepsEventsWhileTheConsumerIsDown(t *testing.T) {
 	if c.Storage != nats.FileStorage || c.MaxAge != 7*24*time.Hour || c.MaxBytes != 1<<30 || c.Duplicates != 2*time.Minute {
 		t.Errorf("stream config = storage %v max_age %v max_bytes %d dup %v", c.Storage, c.MaxAge, c.MaxBytes, c.Duplicates)
 	}
-	if err := EnsureEventsStream(js); err != nil {
+	if err := natsx.EnsureEventsStream(js); err != nil {
 		t.Errorf("ensure must be idempotent: %v", err)
 	}
-	a1, err := f.agent(t, f.accA, "a-1", time.Now(), time.Hour)
+	a1, err := f.Agent(t, f.AccA, "a-1", time.Now(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a1.nc.Publish("evt.a-1.signal", []byte("queued while ingest is down")); err != nil {
+	if err := a1.NC.Publish("evt.a-1.signal", []byte("queued while ingest is down")); err != nil {
 		t.Fatal(err)
 	}
-	_ = a1.nc.Flush()
+	_ = a1.NC.Flush()
 	eventually(t, "message retained by the stream", func() bool {
-		si, err := js.StreamInfo(EventsStream)
+		si, err := js.StreamInfo(natsx.EventsStream)
 		return err == nil && si.State.Msgs == 1
 	})
 }
