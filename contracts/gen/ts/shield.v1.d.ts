@@ -287,6 +287,7 @@ export interface components {
             high: number;
             critical: number;
         };
+        /** @description Policy v1, the body of a signed envelope of kind policy. It mirrors the agent domain.PolicyDoc field for field (a contract test in agent/internal/adapters/wire fails on any drift). The numeric safety limits are NOT part of it: they live in the agent binary (contracts/policyguard) and reject a correctly signed policy. */
         Policy: {
             /** Format: int64 */
             version: number;
@@ -296,14 +297,14 @@ export interface components {
                 auto_enabled: boolean;
             };
             thresholds: components["schemas"]["Thresholds"];
-            weights?: {
+            /** @description Cap per signal type (0..1), the corroboration rule. Keys are signal type names. */
+            weights: {
                 [key: string]: number;
             };
-            decay?: {
-                [key: string]: number;
-            };
-            allowlist?: components["schemas"]["AllowlistEntry"][];
-            canaries?: string[];
+            decay: components["schemas"]["PolicyDecay"];
+            allowlist?: components["schemas"]["PolicyAllowEntry"][];
+            /** @description Canary locations: literal paths or tokens resolved by the canary sensor ({USER_DOCUMENTS}, {USER_DESKTOP}, {USER_PICTURES}, {PUBLIC_DOCUMENTS}, {FIXED_DRIVE_ROOTS}, {SMB_SHARES}), optionally followed by a subfolder. */
+            canaries: string[];
             host_overrides?: {
                 protected?: string[];
             };
@@ -313,6 +314,19 @@ export interface components {
             heartbeat_seconds: number;
             /** Format: int64 */
             killswitch_epoch: number;
+        };
+        /** @description Half-life H and window W of the score decay, in seconds. */
+        PolicyDecay: {
+            half_life_seconds: number;
+            window_seconds: number;
+        };
+        /** @description Allowlist entry of a policy. The guard requires a sha256 or a signer; a path alone is rejected, and a path in a user-writable location is rejected always. A signer needs a path. */
+        PolicyAllowEntry: {
+            /** @description 64 hex characters */
+            sha256?: string;
+            /** @description Verified code signer */
+            signer?: string;
+            path?: string;
         };
         /** @description Envelope of an agent event published to evt.<agent>.*. Dedup key is id (Nats-Msg-Id). */
         AgentEvent: {

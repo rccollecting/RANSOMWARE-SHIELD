@@ -3,6 +3,7 @@ package domain_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,6 +40,21 @@ func TestDefaultPolicyDocIsShadowWithAutoOff(t *testing.T) {
 	}
 	if len(d.Canaries) == 0 {
 		t.Error("default policy needs at least one canary location")
+	}
+}
+
+func TestDefaultCanaryLocationsAreTheTokenSet(t *testing.T) {
+	t.Parallel()
+	want := []string{
+		"{USER_DOCUMENTS}", "{USER_DESKTOP}", "{USER_PICTURES}",
+		"{PUBLIC_DOCUMENTS}", "{FIXED_DRIVE_ROOTS}", "{SMB_SHARES}",
+	}
+	got := domain.DefaultPolicyDoc().Canaries
+	if !slices.Equal(got, want) {
+		t.Errorf("canaries = %v, want %v", got, want)
+	}
+	if vs := domain.Violations(domain.DefaultPolicyDoc()); len(vs) != 0 {
+		t.Errorf("default policy violates its own guardrails: %+v", vs)
 	}
 }
 

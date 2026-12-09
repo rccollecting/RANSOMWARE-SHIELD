@@ -2,6 +2,9 @@ package app_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -187,6 +190,79 @@ func TestEnricherTimeoutDoesNotBlockDetection(t *testing.T) {
 	}
 	if ds := decisions(r.sink.Published()); len(ds) != 1 || ds[0].Level != domain.LevelCritical {
 		t.Errorf("unenriched canary must still decide Critical: %+v", ds)
+	}
+}
+
+func signedPolicy(t *testing.T, priv ed25519.PrivateKey, seq int64, mutate func(*domain.PolicyDoc)) []byte {
+	t.Helper()
+	d := domain.DefaultPolicyDoc()
+	d.Version = seq
+	mutate(&d)
+	body, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(domain.EnvelopePayload{
+		Kind: domain.KindPolicy, TenantID: "t1", Target: "*", Seq: seq,
+		IssuedAt: t0, ExpiresAt: t0.Add(10 * time.Minute), Body: body,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(domain.Envelope{
+		Payload: payload,
+		Sigs:    []domain.Signature{{Kid: "k1", Sig: ed25519.Sign(priv, payload)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// A policy applied while the pipeline runs takes effect on the next signal,
+// with no restart, and the evidence already accumulated is kept.
+func TestHotReloadAppliesNewThresholdsKeepingState(t *testing.T) {
+	t.Parallel()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := domain.Trust{TenantID: "t1", AgentID: "a1", Keys: map[string]ed25519.PublicKey{"k1": pub}}
+	store := fake.NewPolicyStore(trust, domain.DefaultPolicyDoc())
+	store.SetNow(t0)
+	lower := signedPolicy(t, priv, 2, func(d *domain.PolicyDoc) {
+		d.Thresholds.High = 60
+	})
+
+	// The second signal arrives after a lower-threshold policy is applied.
+	calls := 0
+	hook := &fake.Enricher{Fn: func(_ context.Context, s domain.Signal) (domain.Signal, error) {
+		calls++
+		if calls == 2 {
+			if err := store.Apply(lower); err != nil {
+				t.Errorf("apply: %v", err)
+			}
+		}
+		return s, nil
+	}}
+	first := domain.Signal{Type: domain.BackupServiceStopped, At: t0, PID: 77}
+	second := domain.Signal{Type: domain.AgentTamper, At: t0, PID: 78}
+	sink := fake.NewSink()
+	p := app.NewPipeline(app.Deps{
+		Source: fake.NewSource(first, second), Enricher: hook, Sink: sink,
+		Policy: store, Clock: fake.NewClock(t0),
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := p.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// 36 + 49 combine to 67: Medium with High=70, High with High=60. Only the
+	// accumulated first signal can lift the second one over the line.
+	ds := decisions(sink.Published())
+	if len(ds) != 1 || ds[0].Level != domain.LevelHigh || ds[0].Score != 67 {
+		t.Fatalf("want one High decision with score 67 after reload, got %+v", ds)
 	}
 }
 

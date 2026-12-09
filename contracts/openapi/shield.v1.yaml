@@ -330,7 +330,12 @@ components:
         critical: { type: integer }
     Policy:
       type: object
-      required: [version, mode, response, thresholds, heartbeat_seconds, killswitch_epoch]
+      description: >
+        Policy v1, the body of a signed envelope of kind policy. It mirrors the agent
+        domain.PolicyDoc field for field (a contract test in agent/internal/adapters/wire
+        fails on any drift). The numeric safety limits are NOT part of it: they live in
+        the agent binary (contracts/policyguard) and reject a correctly signed policy.
+      required: [version, mode, response, thresholds, weights, decay, canaries, heartbeat_seconds, killswitch_epoch]
       properties:
         version: { type: integer, format: int64 }
         mode: { $ref: '#/components/schemas/Mode' }
@@ -342,15 +347,18 @@ components:
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         weights:
           type: object
+          description: Cap per signal type (0..1), the corroboration rule. Keys are signal type names.
           additionalProperties: { type: number, format: double }
-        decay:
-          type: object
-          additionalProperties: { type: number, format: double }
+        decay: { $ref: '#/components/schemas/PolicyDecay' }
         allowlist:
           type: array
-          items: { $ref: '#/components/schemas/AllowlistEntry' }
+          items: { $ref: '#/components/schemas/PolicyAllowEntry' }
         canaries:
           type: array
+          description: >
+            Canary locations: literal paths or tokens resolved by the canary sensor
+            ({USER_DOCUMENTS}, {USER_DESKTOP}, {USER_PICTURES}, {PUBLIC_DOCUMENTS},
+            {FIXED_DRIVE_ROOTS}, {SMB_SHARES}), optionally followed by a subfolder.
           items: { type: string }
         host_overrides:
           type: object
@@ -366,6 +374,22 @@ components:
           items: { type: string }
         heartbeat_seconds: { type: integer, default: 15 }
         killswitch_epoch: { type: integer, format: int64 }
+    PolicyDecay:
+      type: object
+      description: Half-life H and window W of the score decay, in seconds.
+      required: [half_life_seconds, window_seconds]
+      properties:
+        half_life_seconds: { type: integer }
+        window_seconds: { type: integer }
+    PolicyAllowEntry:
+      type: object
+      description: >
+        Allowlist entry of a policy. The guard requires a sha256 or a signer; a path alone is
+        rejected, and a path in a user-writable location is rejected always. A signer needs a path.
+      properties:
+        sha256: { type: string, description: 64 hex characters }
+        signer: { type: string, description: Verified code signer, never a wildcard }
+        path: { type: string }
     AgentEvent:
       type: object
       description: Envelope of an agent event published to evt.<agent>.*. Dedup key is id (Nats-Msg-Id).

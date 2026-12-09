@@ -209,3 +209,36 @@ func FuzzValidate(f *testing.F) {
 		}
 	})
 }
+
+func TestCanaryTokens(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		locs []string
+		want bool // true when accepted
+	}{
+		{"every known token", []string{"{USER_DOCUMENTS}", "{USER_DESKTOP}", "{USER_PICTURES}", "{PUBLIC_DOCUMENTS}", "{FIXED_DRIVE_ROOTS}", "{SMB_SHARES}"}, true},
+		{"token with subfolder", []string{`{USER_DOCUMENTS}\Work`}, true},
+		{"literal path still fine", []string{`D:\Data`}, true},
+		{"unknown token", []string{"{USER_HOME}"}, false},
+		{"lowercase token", []string{"{user_documents}"}, false},
+		{"token not at the start", []string{`C:\{USER_DOCUMENTS}`}, false},
+		{"unbalanced brace", []string{"{USER_DOCUMENTS"}, false},
+		{"known plus unknown", []string{"{USER_DOCUMENTS}", "{NOPE}"}, false},
+		{"token then traversal", []string{`{USER_DOCUMENTS}\..\..`}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := valid()
+			p.Canaries.Locations = tt.locs
+			vs := policyguard.Validate(p)
+			if tt.want && len(vs) != 0 {
+				t.Fatalf("want accepted, got %+v", vs)
+			}
+			if !tt.want && !slices.Contains(rules(vs), policyguard.RuleCanaryToken) {
+				t.Fatalf("want %s violation, got %+v", policyguard.RuleCanaryToken, vs)
+			}
+		})
+	}
+}

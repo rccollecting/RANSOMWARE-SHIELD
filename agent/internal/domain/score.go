@@ -130,6 +130,21 @@ type Engine struct {
 // NewEngine builds an engine from cfg.
 func NewEngine(cfg Config) *Engine { return &Engine{cfg: cfg} }
 
+// Reconfigure swaps the scoring parameters without losing accumulated state:
+// the signals in the window, the current level and the hysteresis hold are
+// kept. Signals of a type the new config no longer has are dropped. Weights
+// caps, thresholds, window and half-life apply from the next evaluation.
+func (e *Engine) Reconfigure(cfg Config) {
+	e.cfg = cfg
+	kept := e.signals[:0]
+	for _, s := range e.signals {
+		if _, ok := cfg.Weights[s.typ]; ok {
+			kept = append(kept, s)
+		}
+	}
+	e.signals = kept
+}
+
 // Observe records a signal and re-evaluates at now.
 func (e *Engine) Observe(s Signal, now time.Time) Assessment {
 	if p, ok := e.signalP(s); ok {

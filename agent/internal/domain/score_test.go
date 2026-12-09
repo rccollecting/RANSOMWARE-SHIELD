@@ -48,6 +48,91 @@ func TestScoreDesignExamples(t *testing.T) {
 	}
 }
 
+func TestReconfigureKeepsAccumulatedState(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	a := observeAll(e, t0, domain.ShadowCopyDeleteCmd, domain.MassFileModification)
+	if a.Score != 85 || a.Level != domain.LevelHigh {
+		t.Fatalf("setup: %+v", a)
+	}
+
+	cfg := domain.DefaultConfig()
+	w := cfg.Weights[domain.MassFileModification]
+	w.Cap = 0.30
+	cfg.Weights[domain.MassFileModification] = w
+	e.Reconfigure(cfg)
+
+	// Same signals, new cap: 1-(1-0.72)*(1-0.30) = 80.4.
+	a = e.Evaluate(t0)
+	if a.Score != 80 {
+		t.Fatalf("score after cap change = %d, want 80", a.Score)
+	}
+	if a.Level != domain.LevelHigh {
+		t.Fatalf("level = %v, want High kept", a.Level)
+	}
+}
+
+func TestReconfigureAppliesThresholdsAndDecay(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	observeAll(e, t0, domain.ShadowCopyDeleteCmd, domain.MassFileModification) // 85
+
+	cfg := domain.DefaultConfig()
+	cfg.Critical = 85
+	cfg.High = 60
+	e.Reconfigure(cfg)
+	a := e.Evaluate(t0)
+	if a.Level != domain.LevelCritical {
+		t.Fatalf("85 with Critical=85 must be Critical, got %v", a.Level)
+	}
+
+	// A shorter half-life makes the same evidence fade faster.
+	slow := domain.NewEngine(domain.DefaultConfig())
+	fast := domain.NewEngine(domain.DefaultConfig())
+	for _, e := range []*domain.Engine{slow, fast} {
+		observeAll(e, t0, domain.ShadowCopyDeleteCmd)
+	}
+	quick := domain.DefaultConfig()
+	quick.HalfLife = 15 * time.Second
+	fast.Reconfigure(quick)
+	at := t0.Add(60 * time.Second)
+	if s, f := slow.Evaluate(at).Score, fast.Evaluate(at).Score; f >= s {
+		t.Fatalf("fast decay score %d must be below slow %d", f, s)
+	}
+}
+
+func TestReconfigureDropsSignalTypesThatNoLongerExist(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	observeAll(e, t0, domain.ShadowCopyDeleteCmd, domain.MassFileModification)
+
+	cfg := domain.DefaultConfig()
+	delete(cfg.Weights, domain.MassFileModification)
+	e.Reconfigure(cfg)
+
+	a := e.Evaluate(t0)
+	if a.Score != 72 { // only shadow delete is left: 0.9 x 0.8
+		t.Fatalf("score = %d, want 72", a.Score)
+	}
+	for _, c := range a.Contributions {
+		if c.Type == domain.MassFileModification {
+			t.Fatalf("dropped type still contributes: %+v", c)
+		}
+	}
+}
+
+func TestReconfigureShorterWindowPrunes(t *testing.T) {
+	t.Parallel()
+	e := domain.NewEngine(domain.DefaultConfig())
+	observeAll(e, t0, domain.ShadowCopyDeleteCmd)
+	cfg := domain.DefaultConfig()
+	cfg.Window = 60 * time.Second
+	e.Reconfigure(cfg)
+	if a := e.Evaluate(t0.Add(100 * time.Second)); a.Score != 0 {
+		t.Fatalf("signal outside the new window still scores %d", a.Score)
+	}
+}
+
 func TestIndependentSignalsExceedEachAlone(t *testing.T) {
 	t.Parallel()
 	one := observeAll(domain.NewEngine(domain.DefaultConfig()), t0, domain.BackupServiceStopped)

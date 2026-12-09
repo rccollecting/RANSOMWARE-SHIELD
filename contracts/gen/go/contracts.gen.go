@@ -333,12 +333,16 @@ type LoginResponse struct {
 // Mode defines model for Mode.
 type Mode string
 
-// Policy defines model for Policy.
+// Policy Policy v1, the body of a signed envelope of kind policy. It mirrors the agent domain.PolicyDoc field for field (a contract test in agent/internal/adapters/wire fails on any drift). The numeric safety limits are NOT part of it: they live in the agent binary (contracts/policyguard) and reject a correctly signed policy.
 type Policy struct {
-	Allowlist        *[]AllowlistEntry   `json:"allowlist,omitempty"`
-	Canaries         *[]string           `json:"canaries,omitempty"`
-	Decay            *map[string]float64 `json:"decay,omitempty"`
-	HeartbeatSeconds int                 `json:"heartbeat_seconds"`
+	Allowlist *[]PolicyAllowEntry `json:"allowlist,omitempty"`
+
+	// Canaries Canary locations: literal paths or tokens resolved by the canary sensor ({USER_DOCUMENTS}, {USER_DESKTOP}, {USER_PICTURES}, {PUBLIC_DOCUMENTS}, {FIXED_DRIVE_ROOTS}, {SMB_SHARES}), optionally followed by a subfolder.
+	Canaries []string `json:"canaries"`
+
+	// Decay Half-life H and window W of the score decay, in seconds.
+	Decay            PolicyDecay `json:"decay"`
+	HeartbeatSeconds int         `json:"heartbeat_seconds"`
 	HostOverrides    *struct {
 		Protected *[]string `json:"protected,omitempty"`
 	} `json:"host_overrides,omitempty"`
@@ -348,10 +352,29 @@ type Policy struct {
 	Response        struct {
 		AutoEnabled bool `json:"auto_enabled"`
 	} `json:"response"`
-	ServerIps  *[]string           `json:"server_ips,omitempty"`
-	Thresholds Thresholds          `json:"thresholds"`
-	Version    int64               `json:"version"`
-	Weights    *map[string]float64 `json:"weights,omitempty"`
+	ServerIps  *[]string  `json:"server_ips,omitempty"`
+	Thresholds Thresholds `json:"thresholds"`
+	Version    int64      `json:"version"`
+
+	// Weights Cap per signal type (0..1), the corroboration rule. Keys are signal type names.
+	Weights map[string]float64 `json:"weights"`
+}
+
+// PolicyAllowEntry Allowlist entry of a policy. The guard requires a sha256 or a signer; a path alone is rejected, and a path in a user-writable location is rejected always. A signer needs a path.
+type PolicyAllowEntry struct {
+	Path *string `json:"path,omitempty"`
+
+	// Sha256 64 hex characters
+	Sha256 *string `json:"sha256,omitempty"`
+
+	// Signer Verified code signer
+	Signer *string `json:"signer,omitempty"`
+}
+
+// PolicyDecay Half-life H and window W of the score decay, in seconds.
+type PolicyDecay struct {
+	HalfLifeSeconds int `json:"half_life_seconds"`
+	WindowSeconds   int `json:"window_seconds"`
 }
 
 // SensorStatus defines model for SensorStatus.

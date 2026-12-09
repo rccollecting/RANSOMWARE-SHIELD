@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"ransomware-shield/agent/internal/domain"
@@ -39,6 +40,7 @@ type Deps struct {
 type Pipeline struct {
 	d      Deps
 	engine *domain.Engine
+	cfg    domain.Config // what the engine runs now, to detect a policy change
 	nextID int
 }
 
@@ -48,7 +50,8 @@ func NewPipeline(d Deps) *Pipeline {
 	if d.EnrichTimeout <= 0 {
 		d.EnrichTimeout = DefaultEnrichTimeout
 	}
-	return &Pipeline{d: d, engine: domain.NewEngine(d.Policy.Current().Config())}
+	cfg := d.Policy.Current().Config()
+	return &Pipeline{d: d, engine: domain.NewEngine(cfg), cfg: cfg}
 }
 
 // Run consumes the source until it ends or ctx is done. Signals are scored
@@ -79,8 +82,10 @@ func (p *Pipeline) handle(ctx context.Context, s domain.Signal) {
 	s = p.enrich(ctx, s)
 	p.publish(ctx, domain.AgentEvent{Type: domain.EventSignal, At: now, Signal: &s})
 
+	doc := p.d.Policy.Current()
+	p.reload(doc)
 	a := p.engine.Observe(s, now)
-	policy, err := p.d.Policy.Current().ToPolicy()
+	policy, err := doc.ToPolicy()
 	if err != nil {
 		policy = domain.DefaultPolicy() // fail safe: shadow, auto off
 		p.report(err)
@@ -99,6 +104,18 @@ func (p *Pipeline) handle(ctx context.Context, s domain.Signal) {
 		At: now, Score: a.Score, Level: a.Level, Previous: a.Previous, PID: a.PID,
 		Image: a.Image, Contributions: a.Contributions, Actions: actions,
 	}})
+}
+
+// reload hot-swaps the engine parameters when the policy in force produces a
+// different config, keeping the evidence already accumulated. Only the
+// scoring goroutine calls it, so the engine needs no locking.
+func (p *Pipeline) reload(doc domain.PolicyDoc) {
+	cfg := doc.Config()
+	if reflect.DeepEqual(cfg, p.cfg) {
+		return
+	}
+	p.engine.Reconfigure(cfg)
+	p.cfg = cfg
 }
 
 // enrich returns the enriched signal, or the raw one when the enricher fails

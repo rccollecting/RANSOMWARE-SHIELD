@@ -26,9 +26,23 @@ const (
 // touch is a direct Critical trigger and is not configurable by policy.
 const CanarySignal = "canary_modified"
 
+// CanaryTokens are the location tokens a policy may use for canary placement.
+// The canary sensor resolves them to real paths on the host; any other token
+// is rejected. A location is either a literal path or a token optionally
+// followed by a subfolder, e.g. {USER_DOCUMENTS}\Work.
+var CanaryTokens = []string{
+	"{USER_DOCUMENTS}",    // Documents of every local user profile
+	"{USER_DESKTOP}",      // Desktop of every local user profile
+	"{USER_PICTURES}",     // Pictures of every local user profile
+	"{PUBLIC_DOCUMENTS}",  // C:\Users\Public\Documents
+	"{FIXED_DRIVE_ROOTS}", // roots of non-system fixed drives
+	"{SMB_SHARES}",        // paths of the shares this host serves
+}
+
 // Rule identifiers reported in Violation.Rule.
 const (
 	RuleCanaries          = "canaries"
+	RuleCanaryToken       = "canary_token"
 	RuleAllowlistAnchor   = "allowlist_anchor"
 	RuleAllowlistWildcard = "allowlist_wildcard"
 	RuleAllowlistPath     = "allowlist_path"

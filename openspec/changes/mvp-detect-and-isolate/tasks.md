@@ -160,6 +160,16 @@ Specs: `endpoint-detection` "Detección sin nube ni LLM" ("Sin red"); `risk-scor
 - [x] 1.6.6 `PolicyStore.Apply` del fake delega en `domain.ApplyPolicy` (1.5b)
 Tests: `go test ./internal/app/...`.
 
+### PR 1.6b Alinear contrato de política y recarga en caliente (~380 líneas, depende de: 1.6)
+Meta: una sola fuente de verdad para la política (OpenAPI = `domain.PolicyDoc`), `GOWORK=off` seguro, recarga en caliente del motor y ubicaciones de canarios por defecto como conjunto de tokens (decisión del CISO, 2026-12-08).
+Specs: `risk-scoring` Política versionada; `product-security` "Guardrails del agente"; `endpoint-detection` "Canarios".
+- [x] 1.6b.1 Test primero: `agent/internal/adapters/wire` hace ida y vuelta JSON entre `contracts/gen/go` (`Policy`, `SignedEnvelope`, `EnvelopePayload`) y `domain.PolicyDoc` / `domain.Envelope`, y falla ante cualquier campo que no coincida
+- [x] 1.6b.2 Actualizar el schema `Policy` de `shield.v1.yaml` (allowlist `{sha256, signer, path}`, `decay {half_life_seconds, window_seconds}`, topes por tipo, `canaries`) y regenerar con `bash scripts/gen.sh`
+- [x] 1.6b.3 `agent/go.mod`: `require` y `replace` de `ransomware-shield/contracts/policyguard`; verificar `GOWORK=off go vet ./...` (no hay otro import entre módulos en agent ni server)
+- [x] 1.6b.4 Test primero y `Engine.Reconfigure`: el pipeline recarga pesos, umbrales y decaimiento al aplicar una política válida, sin reinicio y conservando el estado acumulado de los tipos de señal que siguen existiendo
+- [x] 1.6b.5 `policy_default.go`: ubicaciones de canarios como tokens `{USER_DOCUMENTS}`, `{USER_DESKTOP}`, `{USER_PICTURES}` (por cada perfil local), `{PUBLIC_DOCUMENTS}`, `{FIXED_DRIVE_ROOTS}` (discos fijos no de sistema), `{SMB_SHARES}` (shares que sirve el host); `policyguard` rechaza tokens desconocidos. Las carpetas sincronizadas con la nube siguen excluidas (1.23b)
+Tests: `go test ./...` en `agent` y `contracts/policyguard`; `bash scripts/gen.sh` sin diff.
+
 ### PR 1.7 Replay de trazas y gate de FP (~320 líneas, depende de: 1.6)
 Meta: trazas JSONL benignas y maliciosas como gate de CI.
 Specs: `risk-scoring` "Calibración en piloto" (medición previa); `endpoint-detection` "Renombrado masivo".
@@ -405,6 +415,7 @@ Specs: `endpoint-detection` "Canarios" (los 3 escenarios); `risk-scoring` "Canar
 - [ ] 1.23.4 Atribución de PID con Kernel-File; respaldo `ReadDirectoryChangesW` y verificación de hash cada 60 s
 - [ ] 1.23.5 Caso share: modificación por `System` (PID 4) emite `canary_share_remote` sin aislar el host
 - [ ] 1.23.6 Test de integración Windows: canario real escrito por un proceso de prueba, señal en < 2 s
+Nota (CISO, 2026-12-08): la política trae las ubicaciones como tokens (`{USER_DOCUMENTS}`, `{USER_DESKTOP}`, `{USER_PICTURES}` por cada perfil local, `{PUBLIC_DOCUMENTS}`, `{FIXED_DRIVE_ROOTS}`, `{SMB_SHARES}`) y ESTE sensor los resuelve a rutas reales en el host (1.6b.5 los define y valida). Un token sin resolución se omite y se reporta, nunca deja la lista vacía.
 Tests: unit de `app/canary.go` en Linux; integración con tag.
 
 ### PR 1.23b Canarios fuera de carpetas sincronizadas (~320 líneas, depende de: 1.23)

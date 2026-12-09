@@ -22,12 +22,49 @@ func checkCanaries(c Canaries) []Violation {
 	if !c.Enabled {
 		return []Violation{{RuleCanaries, "canaries must stay enabled"}}
 	}
-	for _, loc := range c.Locations {
-		if strings.TrimSpace(loc) != "" {
-			return nil
+	var vs []Violation
+	usable := false
+	for i, loc := range c.Locations {
+		if strings.TrimSpace(loc) == "" {
+			continue
 		}
+		if !validLocation(loc) {
+			vs = append(vs, Violation{RuleCanaryToken,
+				fmt.Sprintf("canaries.locations[%d] has an unknown or misplaced token", i)})
+			continue
+		}
+		usable = true
 	}
-	return []Violation{{RuleCanaries, "canaries need at least one location"}}
+	if !usable && len(vs) == 0 {
+		vs = append(vs, Violation{RuleCanaries, "canaries need at least one location"})
+	}
+	return vs
+}
+
+// validLocation accepts a literal path, or a known token at the start
+// optionally followed by a subfolder. Braces anywhere else, and parent
+// traversal after a token, are rejected.
+func validLocation(loc string) bool {
+	loc = strings.TrimSpace(loc)
+	if !strings.ContainsAny(loc, "{}") {
+		return true
+	}
+	for _, tok := range CanaryTokens {
+		rest, ok := strings.CutPrefix(loc, tok)
+		if !ok {
+			continue
+		}
+		if strings.ContainsAny(rest, "{}") {
+			return false
+		}
+		for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r == '\\' || r == '/' }) {
+			if part == ".." {
+				return false
+			}
+		}
+		return rest == "" || rest[0] == '\\' || rest[0] == '/'
+	}
+	return false
 }
 
 // forbiddenPathFragments are matched against the lowercased path with
