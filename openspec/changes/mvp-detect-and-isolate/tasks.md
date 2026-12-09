@@ -120,12 +120,12 @@ Tests: ningún camino en sombra devuelve acciones ejecutables; protegido nunca d
 ### PR 1.4b `contracts/policyguard`: límites y `Validate` (~340 líneas, depende de: 1.1b)
 Meta: paquete compartido de solo stdlib con los límites embebidos y la validación pura de una política.
 Specs: `product-security` "Guardrails del agente" (escenarios de rechazo: `%TEMP%`, canarios apagados, umbral para aislar todo, una sola señal alcanza Critical); design §18.2, ADR 15. La regla de `mgmt_ips` y `server_ips` entra en E2 (2.1b).
-- [ ] 1.4b.1 Test primero (table-driven, una fila por regla de §18.2): canarios apagados o sin ubicaciones; allowlist con ruta en `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `Downloads` o perfil, ítem sin SHA-256 ni firmante, firmante o hash comodín o vacío; High fuera de 60 a 85; Critical fuera de 85 a 98 (Critical 40 rechaza); Critical menos High < 10; tope por tipo x 100 >= Critical (0.95 con Critical 90 rechaza, el canario queda exento); `H` fuera de 15 a 300 s; `W` fuera de 60 a 900 s
-- [ ] 1.4b.2 Crear `contracts/policyguard/go.mod` (módulo propio, solo stdlib) y `limits.go` con los límites como constantes (comentario: valores INICIALES, se calibran en sombra)
-- [ ] 1.4b.3 Crear `policy.go` (tipos mínimos con los campos que mira el guard) y `validate.go`: `Validate(Policy) []Violation` pura, sin I/O, con `Violation{Rule, Detail}`
-- [ ] 1.4b.4 `FuzzValidate`: nunca entra en pánico y toda política que pasa cumple los invariantes
-- [ ] 1.4b.5 Test de arquitectura: el módulo solo importa stdlib
-- [ ] 1.4b.6 Agregar el módulo a `go.work` y a la matriz `security-go` de 1.1b
+- [x] 1.4b.1 Test primero (table-driven, una fila por regla de §18.2): canarios apagados o sin ubicaciones; allowlist con ruta en `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `Downloads` o perfil, ítem sin SHA-256 ni firmante, firmante o hash comodín o vacío; High fuera de 60 a 85; Critical fuera de 85 a 98 (Critical 40 rechaza); Critical menos High < 10; tope por tipo x 100 >= Critical (0.95 con Critical 90 rechaza, el canario queda exento); `H` fuera de 15 a 300 s; `W` fuera de 60 a 900 s
+- [x] 1.4b.2 Crear `contracts/policyguard/go.mod` (módulo propio, solo stdlib) y `limits.go` con los límites como constantes (comentario: valores INICIALES, se calibran en sombra)
+- [x] 1.4b.3 Crear `policy.go` (tipos mínimos con los campos que mira el guard) y `validate.go`: `Validate(Policy) []Violation` pura, sin I/O, con `Violation{Rule, Detail}`
+- [x] 1.4b.4 `FuzzValidate`: nunca entra en pánico y toda política que pasa cumple los invariantes
+- [x] 1.4b.5 Test de arquitectura: el módulo solo importa stdlib
+- [x] 1.4b.6 Agregar el módulo a `go.work` y a la matriz `security-go` de 1.1b
 Tests: `cd contracts/policyguard && go test ./...`; corre en ubuntu.
 
 ### PR 1.5 Sobre firmado con lista de firmas, anti-replay y política v1 (~350 líneas, depende de: 1.3)

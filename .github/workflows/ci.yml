@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [agent, server, contracts/gen/go, tools/ransim]
+        module: [agent, server, contracts/gen/go, contracts/policyguard, tools/ransim]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +53,9 @@ jobs:
         run: go test ./internal/domain/... ./internal/app/...
       - name: contracts
         working-directory: contracts/gen/go
+        run: go test ./...
+      - name: policyguard
+        working-directory: contracts/policyguard
         run: go test ./...
 
   js:
@@ -117,6 +120,9 @@ jobs:
             goos: linux
             tags: ""
           - module: contracts/gen/go
+            goos: linux
+            tags: ""
+          - module: contracts/policyguard
             goos: linux
             tags: ""
           - module: tools/ransim

@@ -3,6 +3,7 @@ go 1.27
 use (
 	./agent
 	./contracts/gen/go
+	./contracts/policyguard
 	./server
 	./tools/ransim
 )
