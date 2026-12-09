@@ -89,11 +89,11 @@ Tests: `pin-check` rojo y verde con fixtures; el autotest confirma que los escan
 ### PR 1.2 Contratos OpenAPI y generación (~380 líneas escritas + generado, depende de: 1.1)
 Meta: fuente única de tipos de REST y de eventos NATS, con chequeo de drift en CI.
 Specs: `endpoint-detection` (forma de Signal), `agent-enrollment` (heartbeat, política), `tenant-management` "Atribución por credencial".
-- [ ] 1.2.1 Escribir `contracts/openapi/shield.v1.yaml` (OpenAPI 3.0.3) con schemas `Signal`, `Decision`, `Heartbeat`, `SignedEnvelope` (`payload` + `sigs[]` con `kid` y `sig`, forward compatible con C2), `Policy`, `AgentEvent`
-- [ ] 1.2.2 Agregar rutas E1: enroll, login, hosts, incidents, allowlist, protected, policies, enrollment-tokens (solo firma y errores)
-- [ ] 1.2.3 Configurar `oapi-codegen` a `contracts/gen/go` y `openapi-typescript` a `contracts/gen/ts`, con script `scripts/gen.sh` (o `pnpm gen`)
-- [ ] 1.2.4 Agregar job de CI que regenera y falla si hay diff
-- [ ] 1.2.5 Test: validar el YAML con un linter OpenAPI y compilar `contracts/gen/go`
+- [x] 1.2.1 Escribir `contracts/openapi/shield.v1.yaml` (OpenAPI 3.0.3) con schemas `Signal`, `Decision`, `Heartbeat`, `SignedEnvelope` (`payload` + `sigs[]` con `kid` y `sig`, forward compatible con C2), `Policy`, `AgentEvent`
+- [x] 1.2.2 Agregar rutas E1: enroll, login, hosts, incidents, allowlist, protected, policies, enrollment-tokens (solo firma y errores)
+- [x] 1.2.3 Configurar `oapi-codegen` a `contracts/gen/go` y `openapi-typescript` a `contracts/gen/ts`, con script `scripts/gen.sh` (o `pnpm gen`)
+- [x] 1.2.4 Agregar job de CI que regenera y falla si hay diff
+- [x] 1.2.5 Test: validar el YAML con un linter OpenAPI y compilar `contracts/gen/go`
 Tests: CI de drift rojo si se edita el YAML sin regenerar.
 
 ## 2. Pista A: dominio y pipeline del agente (Linux)

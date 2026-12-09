@@ -1,0 +1,462 @@
+openapi: 3.0.3
+info:
+  title: Ransomware Shield API
+  version: 1.0.0
+  description: >
+    Single source of truth for REST types and NATS event payloads (JSON).
+    Event schemas live in components/schemas. Routes are E1 only (signature and errors).
+servers:
+  - url: /api/v1
+tags:
+  - name: agent
+  - name: console
+paths:
+  /agent/enroll:
+    post:
+      tags: [agent]
+      operationId: enrollAgent
+      summary: Enroll an agent with a single-use token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollRequest' }
+      responses:
+        '200':
+          description: Enrolled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrollResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /auth/login:
+    post:
+      tags: [console]
+      operationId: login
+      summary: Password plus TOTP login (web)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Session created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '401': { $ref: '#/components/responses/Error' }
+        '423': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /hosts:
+    get:
+      tags: [console]
+      operationId: listHosts
+      summary: List tenant hosts
+      responses:
+        '200':
+          description: Hosts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Host' }
+        '401': { $ref: '#/components/responses/Error' }
+  /incidents:
+    get:
+      tags: [console]
+      operationId: listIncidents
+      summary: List tenant incidents
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Incidents
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Incident' }
+        '401': { $ref: '#/components/responses/Error' }
+  /incidents/{id}:
+    get:
+      tags: [console]
+      operationId: getIncident
+      summary: Incident detail
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Incident
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Incident' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /allowlist:
+    get:
+      tags: [console]
+      operationId: listAllowlist
+      summary: List allowlist entries
+      responses:
+        '200':
+          description: Entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AllowlistEntry' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [console]
+      operationId: createAllowlistEntry
+      summary: Add an allowlist entry (single person with TOTP, audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AllowlistEntry' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowlistEntry' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /hosts/{id}/protected:
+    put:
+      tags: [console]
+      operationId: setHostProtected
+      summary: Mark or unmark a host as protected
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [protected]
+              properties:
+                protected: { type: boolean }
+      responses:
+        '204': { description: Updated }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /policies/current:
+    get:
+      tags: [console]
+      operationId: getCurrentPolicy
+      summary: Current signed policy envelope
+      responses:
+        '200':
+          description: Envelope whose payload.body is a Policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedEnvelope' }
+        '401': { $ref: '#/components/responses/Error' }
+  /policies:
+    post:
+      tags: [console]
+      operationId: proposePolicy
+      summary: Propose a new policy version (validated server side)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Policy' }
+      responses:
+        '202':
+          description: Accepted (signed, or pending approval if it reduces protection)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedEnvelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /enrollment-tokens:
+    post:
+      tags: [console]
+      operationId: createEnrollmentToken
+      summary: Create a single-use enrollment token
+      responses:
+        '201':
+          description: Token (shown once)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrollmentToken' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    Level:
+      type: string
+      enum: [none, low, medium, high, critical]
+    Mode:
+      type: string
+      enum: [shadow, enforce]
+    Signal:
+      type: object
+      description: Normalized detection signal. The tenant is attributed from the credential, never from content.
+      required: [id, ts, kind, weight]
+      properties:
+        id: { type: string }
+        ts: { type: string, format: date-time }
+        kind: { type: string, description: 'e.g. canary_touch, mass_rename, entropy_burst' }
+        weight: { type: number, format: double }
+        pid: { type: integer, format: int64 }
+        process_path: { type: string }
+        path: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+    Decision:
+      type: object
+      required: [id, ts, level, score, mode]
+      properties:
+        id: { type: string }
+        ts: { type: string, format: date-time }
+        level: { $ref: '#/components/schemas/Level' }
+        previous_level: { $ref: '#/components/schemas/Level' }
+        score: { type: number, format: double }
+        mode: { $ref: '#/components/schemas/Mode' }
+        contributors:
+          type: array
+          items:
+            type: object
+            required: [signal_id, weight]
+            properties:
+              signal_id: { type: string }
+              weight: { type: number, format: double }
+        actions:
+          type: array
+          description: Actions taken, or "would" actions in shadow mode
+          items: { type: string }
+        would_act: { type: boolean }
+    SensorStatus:
+      type: object
+      required: [name, ok]
+      properties:
+        name: { type: string }
+        ok: { type: boolean }
+        detail: { type: string }
+    Heartbeat:
+      type: object
+      required: [agent_version, policy_version, killswitch_epoch, sensors]
+      properties:
+        agent_version: { type: string }
+        policy_version: { type: integer, format: int64 }
+        killswitch_epoch: { type: integer, format: int64 }
+        sensors:
+          type: array
+          items: { $ref: '#/components/schemas/SensorStatus' }
+        skipped_canary_locations:
+          type: array
+          items: { type: string }
+        isolation_state:
+          type: string
+          enum: [none, smb_cut, isolated, releasing]
+    HeartbeatReply:
+      type: object
+      required: [server_time, policy_version, killswitch_epoch]
+      properties:
+        server_time: { type: string, format: date-time }
+        policy_version: { type: integer, format: int64 }
+        killswitch_epoch: { type: integer, format: int64 }
+        pending_cmds: { type: integer, format: int32 }
+        server_ips:
+          type: array
+          items: { type: string }
+    Signature:
+      type: object
+      required: [kid, sig]
+      properties:
+        kid: { type: string }
+        sig: { type: string, format: byte, description: Ed25519 over the exact payload bytes }
+    SignedEnvelope:
+      type: object
+      description: >
+        Signed bytes are the exact base64-decoded payload, so no JSON canonicalization is needed.
+        sigs is a list (forward compatible with multi-party signing).
+      required: [payload, sigs]
+      properties:
+        payload: { type: string, format: byte, description: Base64 of the JSON EnvelopePayload }
+        sigs:
+          type: array
+          items: { $ref: '#/components/schemas/Signature' }
+    EnvelopePayload:
+      type: object
+      required: [kind, tenant_id, target, seq, issued_at, expires_at]
+      properties:
+        kind: { type: string, enum: [policy, command, killswitch, intel] }
+        tenant_id: { type: string }
+        target: { type: string, description: 'Agent id or "*"' }
+        seq: { type: integer, format: int64 }
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        body:
+          type: object
+          additionalProperties: true
+    Thresholds:
+      type: object
+      required: [medium, high, critical]
+      properties:
+        medium: { type: integer }
+        high: { type: integer }
+        critical: { type: integer }
+    Policy:
+      type: object
+      required: [version, mode, response, thresholds, heartbeat_seconds, killswitch_epoch]
+      properties:
+        version: { type: integer, format: int64 }
+        mode: { $ref: '#/components/schemas/Mode' }
+        response:
+          type: object
+          required: [auto_enabled]
+          properties:
+            auto_enabled: { type: boolean, default: false }
+        thresholds: { $ref: '#/components/schemas/Thresholds' }
+        weights:
+          type: object
+          additionalProperties: { type: number, format: double }
+        decay:
+          type: object
+          additionalProperties: { type: number, format: double }
+        allowlist:
+          type: array
+          items: { $ref: '#/components/schemas/AllowlistEntry' }
+        canaries:
+          type: array
+          items: { type: string }
+        host_overrides:
+          type: object
+          properties:
+            protected:
+              type: array
+              items: { type: string }
+        server_ips:
+          type: array
+          items: { type: string }
+        mgmt_ips:
+          type: array
+          items: { type: string }
+        heartbeat_seconds: { type: integer, default: 15 }
+        killswitch_epoch: { type: integer, format: int64 }
+    AgentEvent:
+      type: object
+      description: Envelope of an agent event published to evt.<agent>.*. Dedup key is id (Nats-Msg-Id).
+      required: [id, type, ts, agent_id]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [signal, decision, response, audit] }
+        ts: { type: string, format: date-time }
+        agent_id: { type: string }
+        signals:
+          type: array
+          items: { $ref: '#/components/schemas/Signal' }
+        decision: { $ref: '#/components/schemas/Decision' }
+        response:
+          type: object
+          properties:
+            result: { type: string, enum: [killed, smb_cut, isolated, released] }
+        audit:
+          type: object
+          properties:
+            action: { type: string }
+            detail: { type: string }
+    EnrollRequest:
+      type: object
+      required: [token, csr, nkey_pub]
+      properties:
+        token: { type: string }
+        csr: { type: string, description: PEM PKCS#10 }
+        nkey_pub: { type: string }
+        hostname: { type: string }
+    EnrollResponse:
+      type: object
+      required: [agent_id, cert, agents_url, tenant_pubkey]
+      properties:
+        agent_id: { type: string }
+        cert: { type: string, description: PEM }
+        nats_jwt: { type: string }
+        agents_url: { type: string }
+        server_ips:
+          type: array
+          items: { type: string }
+        tenant_pubkey: { type: string, format: byte }
+    LoginRequest:
+      type: object
+      required: [email, password, totp]
+      properties:
+        email: { type: string }
+        password: { type: string, format: password }
+        totp: { type: string }
+    LoginResponse:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+    Host:
+      type: object
+      required: [id, hostname, level, score, connected, mode, protected]
+      properties:
+        id: { type: string }
+        hostname: { type: string }
+        level: { $ref: '#/components/schemas/Level' }
+        score: { type: number, format: double }
+        connected: { type: boolean }
+        last_seen_at: { type: string, format: date-time }
+        mode: { $ref: '#/components/schemas/Mode' }
+        protected: { type: boolean }
+        isolation_state: { type: string }
+        policy_version_applied: { type: integer, format: int64 }
+    Incident:
+      type: object
+      required: [id, host_id, level, status, opened_at]
+      properties:
+        id: { type: string }
+        host_id: { type: string }
+        level: { $ref: '#/components/schemas/Level' }
+        status: { type: string }
+        opened_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time }
+    AllowlistEntry:
+      type: object
+      required: [kind, value]
+      properties:
+        kind: { type: string, enum: [path, process, hash] }
+        value: { type: string }
+        reason: { type: string }
+    EnrollmentToken:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+security:
+  - session: []

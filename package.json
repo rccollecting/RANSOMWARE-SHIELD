@@ -6,7 +6,13 @@
     "node": ">=24"
   },
   "scripts": {
-    "lint": "pnpm -r --if-present run lint",
-    "typecheck": "pnpm -r --if-present run typecheck"
+    "gen": "bash scripts/gen.sh",
+    "lint": "redocly lint contracts/openapi/shield.v1.yaml",
+    "typecheck": "tsc --noEmit contracts/gen/ts/shield.v1.d.ts"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.88.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
   }
 }
