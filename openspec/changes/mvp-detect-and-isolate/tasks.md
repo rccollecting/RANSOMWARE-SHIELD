@@ -242,10 +242,10 @@ Tests: se cubren en 1.11.
 ### PR 1.11 Helper de tenant en transacción y suite RLS (~300 líneas, depende de: 1.10)
 Meta: `WithTenantTx` (set_config local) y test que recorre el catálogo.
 Specs: `tenant-management` "Acceso cruzado por ID", "Consulta sin contexto de tenant", "Test RLS automatizado".
-- [ ] 1.11.1 Test primero (integración): para cada tabla con `tenant_id` (descubierta por catálogo) un tenant A no lee ni escribe filas de B
-- [ ] 1.11.2 Crear `server/internal/adapters/postgres/tx.go` con `WithTenantTx(ctx, tenant, fn)` usando `set_config(..., true)`
-- [ ] 1.11.3 Test: sin contexto devuelve 0 filas y el insert falla; conexión reciclada no arrastra tenant
-- [ ] 1.11.4 Test: pedir por ID un incidente de otro tenant da "no encontrado"
+- [x] 1.11.1 Test primero (integración): para cada tabla con `tenant_id` (descubierta por catálogo) un tenant A no lee ni escribe filas de B
+- [x] 1.11.2 Crear `server/internal/adapters/postgres/tx.go` con `WithTenantTx(ctx, tenant, fn)` usando `set_config(..., true)`
+- [x] 1.11.3 Test: sin contexto devuelve 0 filas y el insert falla; conexión reciclada no arrastra tenant
+- [x] 1.11.4 Test: pedir por ID un incidente de otro tenant da "no encontrado"
 Tests: `cd server && go test -tags=integration ./...`; gate de CI.
 
 ### PR 1.11b Auditoría inmutable base (~330 líneas, depende de: 1.11)
