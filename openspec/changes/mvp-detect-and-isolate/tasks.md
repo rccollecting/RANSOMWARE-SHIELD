@@ -329,6 +329,8 @@ Specs: `agent-enrollment` "Enrolamiento exitoso"; `tenant-management` alta de te
 - [ ] 1.15b.2 Secreto break-glass guardado SELLADO con la master key (AAD: tenant, agente y propósito), no solo como hash, para que el servidor pueda calcular el código HMAC del design §9.4; nunca se vuelve a devolver después del enrolamiento
 - [ ] 1.15b.3 La respuesta de `POST /agent/enroll` se arma con los tipos generados de `contracts/gen/go` (o un test que la decodifica en modo estricto con esos tipos), para que servidor y agente no diverjan
 - [ ] 1.15b.4 `SHIELD_SECRETS_DIR`, `SHIELD_AGENTS_URL` y `SHIELD_PUBLIC_IPS` pasan a `config.go` con validación; en producción, faltar una es error de arranque y no un endpoint que no se registra en silencio
+- [ ] 1.15b.6 El alta del tenant escribe las credenciales NATS de servicio del tenant (`<tenant-uuid>.creds` en `SHIELD_NATS_CREDS_DIR`, permisos 0600) que usan `ingest` y `worker`, y las incluye como objetivo de la rotación de la master key si quedan selladas
+- [ ] 1.15b.7 Crear `docs/runbooks/deploy.md` en español: VM Linux desde cero (Docker, DNS de los dos subdominios, firewall 80/443), generación de secretos, `pki init --root-export`, migraciones, alta del primer tenant y owner, `docker compose up` y verificación
 - [ ] 1.15b.5 Cubre 1.34.8 y 1.34.9: `POSTGRES_PASSWORD` solo para `migrate`, `tenant` y `user`; el bootstrap escribe los archivos públicos de NATS en `deploy/nats/auth/`
 Tests: integración Postgres + NATS.
 
