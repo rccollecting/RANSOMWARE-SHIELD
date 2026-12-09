@@ -101,11 +101,11 @@ Tests: CI de drift rojo si se edita el YAML sin regenerar.
 ### PR 1.3 Score puro (~350 líneas, depende de: 1.1)
 Meta: `Engine.Observe` con noisy-OR, decaimiento, topes por tipo, disparo directo e histéresis.
 Specs: `risk-scoring` Score local, Umbrales, Canario es Critical; escenarios "Señales independientes", "Decaimiento", "Cruce de umbral", "Canario tocado".
-- [ ] 1.3.1 Test primero: tabla con los ejemplos del design §4.3 (shadow delete + masiva = 85, + ráfaga = 95; hash solo = 77)
-- [ ] 1.3.2 Crear `agent/internal/domain/signal.go` y `weights.go` (tabla de pesos y topes por defecto)
-- [ ] 1.3.3 Crear `agent/internal/domain/score.go`: ventana W=300 s, decaimiento H=60 s, `P_k` con tope, score del host
-- [ ] 1.3.4 Agregar disparo directo `canary_modified` = 100 y niveles High >= 70 / Critical >= 90 con histéresis (-10 durante 120 s)
-- [ ] 1.3.5 Crear test de arquitectura `agent/internal/domain/arch_test.go` sobre `go list -deps` (domain solo stdlib; agent y server no se importan)
+- [x] 1.3.1 Test primero: tabla con los ejemplos del design §4.3 (shadow delete + masiva = 85, + ráfaga = 95; hash solo = 77)
+- [x] 1.3.2 Crear `agent/internal/domain/signal.go` y `weights.go` (tabla de pesos y topes por defecto)
+- [x] 1.3.3 Crear `agent/internal/domain/score.go`: ventana W=300 s, decaimiento H=60 s, `P_k` con tope, score del host
+- [x] 1.3.4 Agregar disparo directo `canary_modified` = 100 y niveles High >= 70 / Critical >= 90 con histéresis (-10 durante 120 s)
+- [x] 1.3.5 Crear test de arquitectura `agent/internal/domain/arch_test.go` sobre `go list -deps` (domain solo stdlib; agent y server no se importan)
 Tests: table-driven tal cual, decaimiento por tiempo inyectado, un sensor solo no llega a Critical.
 
 ### PR 1.4 Allowlist y `Decide` (~330 líneas, depende de: 1.3)
