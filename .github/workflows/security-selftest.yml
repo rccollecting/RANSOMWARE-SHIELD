@@ -1,0 +1,49 @@
+name: security-selftest
+
+# Proves the scanners still detect what they must. Manual only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scanners-detect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: govulncheck must fail on vulnmod (GO-2021-0113, x/text v0.3.6)
+        working-directory: scripts/testdata/vulnmod
+        env:
+          GOWORK: "off"
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          set +e
+          govulncheck ./...
+          rc=$?
+          set -e
+          if [ "$rc" -ne 3 ]; then
+            echo "expected govulncheck exit 3 (vulnerabilities found), got $rc" >&2
+            exit 1
+          fi
+      - name: gitleaks must fail on a fake private key generated now
+        run: |
+          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/bin"
+          dir="$(mktemp -d)"
+          openssl genrsa 2048 > "$dir/fake_key.txt" 2>/dev/null
+          set +e
+          "$RUNNER_TEMP/bin/gitleaks" detect --no-git --source "$dir" \
+            --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact
+          rc=$?
+          set -e
+          rm -rf "$dir"
+          if [ "$rc" -ne 1 ]; then
+            echo "expected gitleaks exit 1 (leak found), got $rc" >&2
+            exit 1
+          fi

@@ -41,6 +41,14 @@ docs/                  Modelo de amenazas y documentación
 
 Se usa pnpm 12 vía corepack (`packageManager` fijado en `package.json`).
 
+## Convenciones de CI y seguridad
+
+- **Merge**: solo con CI en verde y revisión humana. El plan gratuito de GitHub no ofrece branch protection en repos privados, así que esta convención es el control (SC-7).
+- **`#nosec` justificado**: gosec falla ante hallazgos de severidad alta. Se suprime únicamente con `// #nosec G304 -- motivo concreto` (regla y motivo siempre).
+- **Actualizar una acción**: todo `uses:` va fijado a un SHA completo de 40 hex con el tag en un comentario. Para subir de versión: `git ls-remote --tags https://github.com/<owner>/<repo>`, tomar el SHA del commit (el de la línea `^{}` si el tag es anotado), reemplazarlo junto con el comentario y correr `bash scripts/check-pinned-actions.sh`. Dependabot propone estos cambios cada semana.
+- **Escaneos**: `govulncheck` (vulnerabilidad alcanzable), `gosec`, `gitleaks` (diff del PR; historial completo cada semana en `security-weekly.yml`) y `pnpm audit --audit-level high`. Ninguno se instala localmente: corren en CI.
+- **Autotest**: el workflow manual `security-selftest.yml` confirma que `govulncheck` y `gitleaks` siguen detectando lo esperado (módulo vulnerable en `scripts/testdata/vulnmod` y una clave falsa generada en el momento, nunca commiteada).
+
 ## Seguridad del repositorio
 
 - Este repositorio debe ser **privado**.

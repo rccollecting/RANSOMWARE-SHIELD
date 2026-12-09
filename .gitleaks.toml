@@ -1,0 +1,8 @@
+# Gitleaks configuration: default ruleset plus project rules.
+title = "ransomware-shield"
+
+[extend]
+useDefault = true
+
+# Keep allowlists narrow. Never allowlist a real secret: rotate it instead.
+# The CI self-test generates a fake key at runtime, so no allowlist is needed.

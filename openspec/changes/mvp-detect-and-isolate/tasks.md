@@ -76,14 +76,14 @@ Tests: los tests humo corren verdes en CI en ubuntu y windows. Un PR de prueba c
 ### PR 1.1b CI de seguridad y desarrollo seguro (~270 líneas, depende de: 1.1a)
 Meta: desde el primer PR de código, el CI falla ante vulnerabilidades alcanzables, hallazgos altos, secretos, dependencias npm altas, acciones sin fijar. Se mergea antes que cualquier otro slice.
 Specs: `product-security` "Desarrollo seguro en CI" ("Secreto en un PR", "Vulnerabilidad alcanzable", "Acción sin fijar"); design §18.7; threat-model SC-1 a SC-4.
-- [ ] 1.1b.1 Test primero: `scripts/check-pinned-actions.sh` falla con `scripts/testdata/workflows/unpinned.yml` (acción por tag) y pasa con `pinned.yml` (SHA de 40 hex)
-- [ ] 1.1b.2 Crear `scripts/check-pinned-actions.sh` y el job `pin-check` en `ci.yml`
-- [ ] 1.1b.3 Job `security-go` en matriz por módulo (`agent` con `GOOS=windows`, `server`, `contracts/gen/go`, `tools/ransim` con `-tags ransimlab`): `govulncheck ./...` (falla si hay vulnerabilidad alcanzable) y `gosec ./...` (falla si hay hallazgo alto sin `#nosec Gxxx -- motivo`)
-- [ ] 1.1b.4 Job `secrets-scan`: `gitleaks` CLI (binario con checksum verificado) sobre el diff del PR, con `.gitleaks.toml`; workflow `security-weekly.yml` (cron) con historial completo y `pnpm audit`
-- [ ] 1.1b.5 Job `security-js`: `pnpm audit --audit-level high`
-- [ ] 1.1b.6 Crear `.github/dependabot.yml` (`gomod` por módulo, `npm`, `github-actions`, `docker`; semanal)
-- [ ] 1.1b.7 Documentar en `README.md` las convenciones: `#nosec` justificado, cómo actualizar un SHA de acción, mergear solo con CI verde y revisión humana (sin branch protection en el plan gratuito, SC-7)
-- [ ] 1.1b.8 Autotest de CI (`workflow_dispatch`): `scripts/testdata/vulnmod/` (módulo fuera de `go.work`, con una dependencia de CVE conocido que el código llama [NV elegir módulo]) hace fallar `govulncheck`; un archivo temporal con una clave privada falsa generada en el momento hace fallar `gitleaks detect --no-git` (nunca se commitea)
+- [x] 1.1b.1 Test primero: `scripts/check-pinned-actions.sh` falla con `scripts/testdata/workflows/unpinned.yml` (acción por tag) y pasa con `pinned.yml` (SHA de 40 hex)
+- [x] 1.1b.2 Crear `scripts/check-pinned-actions.sh` y el job `pin-check` en `ci.yml`
+- [x] 1.1b.3 Job `security-go` en matriz por módulo (`agent` con `GOOS=windows`, `server`, `contracts/gen/go`, `tools/ransim` con `-tags ransimlab`): `govulncheck ./...` (falla si hay vulnerabilidad alcanzable) y `gosec ./...` (falla si hay hallazgo alto sin `#nosec Gxxx -- motivo`)
+- [x] 1.1b.4 Job `secrets-scan`: `gitleaks` CLI (binario con checksum verificado) sobre el diff del PR, con `.gitleaks.toml`; workflow `security-weekly.yml` (cron) con historial completo y `pnpm audit`
+- [x] 1.1b.5 Job `security-js`: `pnpm audit --audit-level high`
+- [x] 1.1b.6 Crear `.github/dependabot.yml` (`gomod` por módulo, `npm`, `github-actions`, `docker`; semanal)
+- [x] 1.1b.7 Documentar en `README.md` las convenciones: `#nosec` justificado, cómo actualizar un SHA de acción, mergear solo con CI verde y revisión humana (sin branch protection en el plan gratuito, SC-7)
+- [x] 1.1b.8 Autotest de CI (`workflow_dispatch`): `scripts/testdata/vulnmod/` (módulo fuera de `go.work`, con una dependencia de CVE conocido que el código llama (módulo elegido: golang.org/x/text v0.3.6, GO-2021-0113, verificado en vuln.go.dev y proxy.golang.org)) hace fallar `govulncheck`; un archivo temporal con una clave privada falsa generada en el momento hace fallar `gitleaks detect --no-git` (nunca se commitea)
 Tests: `pin-check` rojo y verde con fixtures; el autotest confirma que los escaneos detectan lo esperado.
 
 ### PR 1.2 Contratos OpenAPI y generación (~380 líneas escritas + generado, depende de: 1.1)

@@ -90,3 +90,95 @@ jobs:
       - name: test
         working-directory: agent
         run: go test ./...
+
+  pin-check:
+    name: pin-check (actions pinned by SHA)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fixtures behave as expected
+        run: bash scripts/test-check-pinned-actions.sh
+      - name: real workflows are pinned
+        run: bash scripts/check-pinned-actions.sh
+
+  security-go:
+    name: govulncheck + gosec (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: agent
+            goos: windows
+            tags: ""
+          - module: server
+            goos: linux
+            tags: ""
+          - module: contracts/gen/go
+            goos: linux
+            tags: ""
+          - module: tools/ransim
+            goos: linux
+            tags: ransimlab
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOFLAGS: ${{ matrix.tags != '' && format('-tags={0}', matrix.tags) || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: install scanners (pinned versions)
+        # Install for the runner OS, not the target GOOS.
+        env:
+          GOOS: linux
+          GOFLAGS: ""
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+      - name: govulncheck (fails on reachable vulnerabilities)
+        working-directory: ${{ matrix.module }}
+        run: govulncheck ./...
+      - name: gosec (fails on high severity; suppress only with "#nosec Gxxx -- reason")
+        working-directory: ${{ matrix.module }}
+        run: gosec -severity high -quiet ./...
+
+  secrets-scan:
+    name: secrets-scan (gitleaks, PR diff)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: install gitleaks (checksum verified)
+        run: bash scripts/install-gitleaks.sh "$RUNNER_TEMP/bin"
+      - name: scan commits of the PR
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >
+          "$RUNNER_TEMP/bin/gitleaks" detect --source .
+          --config .gitleaks.toml --redact --verbose
+          --log-opts="${BASE_SHA}..${HEAD_SHA}"
+
+  security-js:
+    name: pnpm audit (high)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
