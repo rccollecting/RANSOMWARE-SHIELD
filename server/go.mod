@@ -7,7 +7,7 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/rccollecting/ransomware-shield/contracts/gen/go v0.0.0
 	github.com/rccollecting/ransomware-shield/contracts/policyguard v0.0.0-00010101000000-000000000000
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
 )
 
@@ -18,7 +18,7 @@ require (
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
 
 replace (
